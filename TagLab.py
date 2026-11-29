@@ -1784,8 +1784,8 @@ class TagLab(QMainWindow):
         self.labels_widget.visibilityChanged.connect(self.viewerplus.updateVisibility)
         self.labels_widget.visibilityChanged.connect(self.viewerplus2.updateVisibility)
 
-        self.labels_widget.doubleClickLabel[str].connect(self.viewerplus.assignClass)
-        self.labels_widget.doubleClickLabel[str].connect(self.viewerplus2.assignClass)
+        self.labels_widget.doubleClickLabel[str].connect(self.assignClassToSelections)
+        self.groupbox_blobpanel.pointClassRequested.connect(self.assignClassToPoint)
 
 
     @pyqtSlot()
@@ -2846,12 +2846,18 @@ class TagLab(QMainWindow):
     @pyqtSlot()
     def undo(self):
         if self.activeviewer:
-            self.activeviewer.undo()
+            self.refreshAfterUndo(self.activeviewer.undo())
 
     @pyqtSlot()
     def redo(self):
         if self.activeviewer:
-            self.activeviewer.redo()
+            self.refreshAfterUndo(self.activeviewer.redo())
+
+    def refreshAfterUndo(self, operation):
+
+        # the table of regions follows classes by itself, but not groups
+        if operation is not None and operation['group']:
+            self.data_panel.rebuild()
 
     @pyqtSlot()
     def setActiveViewer(self):
@@ -3526,6 +3532,26 @@ class TagLab(QMainWindow):
         view.resetSelection()
 
 
+    @pyqtSlot(str)
+    def assignClassToSelections(self, class_name):
+        """
+        A label was double-clicked: give it to what is selected in either view, as one step of the active view's
+        undo history.
+        """
+        active = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        for viewer in (self.viewerplus, self.viewerplus2):
+            viewer.assignClass(class_name, active.undo_data)
+        active.saveUndo()
+
+    @pyqtSlot(object, str)
+    def assignClassToPoint(self, annpoint, class_name):
+
+        view = self.activeviewer
+        if view is None:
+            return
+        view.setAnnPointClass(annpoint, class_name)
+        view.saveUndo()
+
     def resolveGroupClass(self, blobs):
         """
         Settle on one class for a set of regions about to be grouped, since pieces of
@@ -3608,12 +3634,15 @@ class TagLab(QMainWindow):
                   str(len(selected)) + ")"
         logfile.info(message)
 
+        groups_before = [(blob, blob.group) for blob in view.annotations.seg_blobs]
+
         if class_name is not None:
             for blob in members:
                 if blob.class_name != class_name:
                     view.setBlobClass(blob, class_name)
 
         key = view.annotations.groupBlobs(selected)
+        view.recordGroupChanges(groups_before)
 
         self.project.genet.updateGenets()
         view.saveUndo()
@@ -3640,7 +3669,9 @@ class TagLab(QMainWindow):
             msgBox.exec()
             return
 
+        groups_before = [(blob, blob.group) for blob in view.annotations.seg_blobs]
         view.annotations.ungroupBlobs(grouped)
+        view.recordGroupChanges(groups_before)
 
         self.project.genet.updateGenets()
         view.saveUndo()
@@ -4348,6 +4379,11 @@ class TagLab(QMainWindow):
         # NOTE: THIS IS DIRT but the only solution viable at the moment.
         self.project.blobClassChangedByGenet.connect(self.viewerplus.updateBlobClass, type=Qt.UniqueConnection)
         self.project.blobClassChangedByGenet.connect(self.viewerplus2.updateBlobClass, type=Qt.UniqueConnection)
+        for viewer in (self.viewerplus, self.viewerplus2):
+            try:
+                self.project.pointClassChanged.connect(viewer.updateAnnPointClass, type=Qt.UniqueConnection)
+            except TypeError:
+                pass   # already connected
 
 
     def updateAfterImport(self):
@@ -4774,6 +4810,9 @@ class TagLab(QMainWindow):
             # only the color of the label changed
             self.labels_widget.updateColor(newname, newcolor)
         else:
+            for viewer in (self.viewerplus, self.viewerplus2):
+                viewer.undo_data.renameClass(oldname, newname)
+
             # all the blobs need to be re-assigned in all the orthoimages
             for orthoimage in self.project.images:
                 for blob in orthoimage.annotations.seg_blobs:
@@ -4809,7 +4848,8 @@ class TagLab(QMainWindow):
         if self.activeviewer.image is not None:
             for blob in self.activeviewer.image.annotations.seg_blobs:
                 if blob.class_name == labelname:
-                    self.activeviewer.setBlobClass(blob, "Empty")
+                    # not something to undo: the class is gone from the dictionary
+                    self.project.setBlobClass(self.activeviewer.image, blob, "Empty")
 
         # set the dictionary in the project
         self.project.setDictionaryFromListOfLabels(labels_list)

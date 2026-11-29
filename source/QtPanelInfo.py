@@ -179,6 +179,9 @@ class QtTablePred(QWidget):
 
 class QtPanelInfo(QTabWidget):
 
+    # a suggested class was chosen for an annotation point
+    pointClassRequested = pyqtSignal(object, str)
+
     def __init__(self, region_attributes, labels, parent=None):
         super(QtPanelInfo, self).__init__(parent)
 
@@ -224,7 +227,7 @@ class QtPanelInfo(QTabWidget):
         if index.column() == 0 or index.column() == 1:
             oldindex = self.sugg_table.sortfilter.mapToSource(index)
             self.active_label_name = self.sugg_table.data_table['Class'][oldindex.row()]
-            self.project.setPointClass(self.active_image, self.ann, self.active_label_name)
+            self.pointClassRequested.emit(self.ann, self.active_label_name)
 
     def updateRegionAttributes(self, region_attributes):
 

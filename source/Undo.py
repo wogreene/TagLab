@@ -8,7 +8,12 @@ class Undo(object):
         self.position = -1
         self.max_undo = 200
         self.operations = []
-        self.operation = { 'remove':[], 'add':[], 'class':[], 'newclass':[] }   #current operation
+        self.operation = self.emptyOperation()   #current operation
+
+    @staticmethod
+    def emptyOperation():
+        # 'remove' and 'add' hold regions; the others (image, region or point, old value, new value)
+        return { 'remove':[], 'add':[], 'class':[], 'pointclass':[], 'group':[] }
 
     def addBlob(self, blob):
         self.operation['remove'].append(blob)
@@ -16,21 +21,41 @@ class Undo(object):
     def removeBlob(self, blob):
         self.operation['add'].append(blob)
 
-    def setBlobClass(self, blob, class_name):
-        self.operation['class'].append((blob, blob.class_name))
-        self.operation['newclass'].append((blob, class_name))
+    def setBlobClass(self, img, blob, old_class_name, new_class_name):
+        self.operation['class'].append((img, blob, old_class_name, new_class_name))
+
+    def setPointClass(self, img, point, old_class_name, new_class_name):
+        self.operation['pointclass'].append((img, point, old_class_name, new_class_name))
+
+    def setBlobGroup(self, img, blob, old_group, new_group):
+        self.operation['group'].append((img, blob, old_group, new_group))
+
+    def renameClass(self, old_name, new_name):
+        """
+        Keep the history in step with a class that has been renamed in the dictionary.
+        """
+        def renamed(name):
+            return new_name if name == old_name else name
+
+        for operation in self.operations + [self.operation]:
+            for key in ('class', 'pointclass'):
+                operation[key][:] = [(img, ann, renamed(old), renamed(new)) for img, ann, old, new in operation[key]]
+            for blob in operation['add'] + operation['remove']:
+                blob.class_name = renamed(blob.class_name)
 
     def saveUndo(self):
-        #clip future redo, invalidated by a new change
-        self.operations = self.operations[:self.position+1]
         """
-        Will mark an undo step using the previously added and removed blobs.
+        Will mark an undo step using the changes recorded since the previous one.
         """
-        if len(self.operation['add']) == 0 and len(self.operation['remove']) == 0 and len(self.operation['class']) == 0:
+        # an operation that changed nothing leaves the history, and what can be redone, as it was
+        if not any(self.operation.values()):
             return
 
+        #clip future redo, invalidated by a new change
+        self.operations = self.operations[:self.position+1]
+
         self.operations.append(self.operation)
-        self.operation = { 'remove':[], 'add':[], 'class':[], 'newclass':[] }
+        self.operation = self.emptyOperation()
         if len(self.operations) > self.max_undo:
             self.operations.pop(0)
         self.position = len(self.operations) - 1

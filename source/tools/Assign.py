@@ -32,6 +32,7 @@ class Assign(Tool):
         selected_point = self.viewerplus.annotations.clickedPoint(x, y)
         if selected_point is not None:
             self.viewerplus.setAnnPointClass(selected_point, self.active_label)
+            self.viewerplus.saveUndo()
             return
 
         # handle areas

@@ -591,8 +591,10 @@ class Project(QObject):
     def assignClassByGenet(self, class_name, genet_id):
         """
         The given class is assigned to all the regions with the same genet id.
+        Returns the regions it changed, as (image, region, old class, new class).
         """
 
+        changes = []
         for key, table in self.correspondences.items():
             rows = table.data[table.data['Genet'] == genet_id]
             for index, row in rows.iterrows():
@@ -601,6 +603,8 @@ class Project(QObject):
                 blob1 = table.sourceBlobsById([blob1_id])
                 if len(blob1) > 0:
                     old_class_name = blob1[0].class_name
+                    if old_class_name != class_name:
+                        changes.append((table.source, blob1[0], old_class_name, class_name))
                     blob1[0].class_name = class_name
                     self.blobClassChanged.emit(table.source, old_class_name, blob1[0])
                     self.blobClassChangedByGenet.emit(table.source, old_class_name, blob1[0])
@@ -609,6 +613,8 @@ class Project(QObject):
                 blob2 = table.targetBlobsById([blob2_id])
                 if len(blob2) > 0:
                     old_class_name = blob2[0].class_name
+                    if old_class_name != class_name:
+                        changes.append((table.target, blob2[0], old_class_name, class_name))
                     blob2[0].class_name = class_name
                     self.blobClassChanged.emit(table.target, old_class_name, blob2[0])
                     self.blobClassChangedByGenet.emit(table.target, old_class_name, blob2[0])
@@ -616,6 +622,8 @@ class Project(QObject):
 
             rows_index = rows.index
             table.data.loc[rows_index, 'Class'] = class_name
+
+        return changes
 
 
     def addBlob(self, img, blob, notify=True):
@@ -644,23 +652,88 @@ class Project(QObject):
             self.blobUpdated.emit(img, old_blob, new_blob)
 
     def setBlobClass(self, img, blob, class_name, notify=True):
+        """
+        Give a region a class, along with the regions linked to it on other maps.
+        Returns every change made, as (image, region, old class, new class).
+        """
 
         if blob.class_name == class_name:
-            return
-        else:
-            old_blob = blob.copy()
+            return []
+
+        old_class_name = blob.class_name
+        img.annotations.setBlobClass(blob, class_name)
+
+        linked = self.updateCorrespondences("CLASS_CHANGED", img, [blob], None, class_name)
+
+        if notify:
+            self.blobClassChanged.emit(img, old_class_name, blob)
+
+        return [(img, blob, old_class_name, class_name)] + [change for change in linked if change[1] is not blob]
+
+    def canRestoreClass(self, class_name):
+
+        return class_name == "Empty" or class_name in self.labels
+
+    def restoreBlobClasses(self, classes):
+        """
+        Put back the classes of regions, given as (image, region, class), for undo and redo. Each region is set on
+        its own: the linked ones are in the list too. Regions that are gone, and classes no longer in the
+        dictionary, are left alone.
+        """
+
+        restored = []
+        for img, blob, class_name in classes:
+            if blob.class_name == class_name or not self.canRestoreClass(class_name) \
+                    or blob not in img.annotations.seg_blobs:
+                continue
 
             old_class_name = blob.class_name
             img.annotations.setBlobClass(blob, class_name)
+            restored.append((img, blob))
 
-            self.updateCorrespondences("CLASS_CHANGED", img, [blob], None, class_name)
+            self.blobClassChanged.emit(img, old_class_name, blob)
+            self.blobClassChangedByGenet.emit(img, old_class_name, blob)   # the viewers repaint on this one
 
-            if notify:
-                self.blobClassChanged.emit(img, old_class_name, blob)
+        if not restored:
+            return
+
+        # the matches show the class of the earlier region, or of the later one where there is no earlier one
+        for table in self.correspondences.values():
+            source_ids = [blob.id for img, blob in restored if img == table.source]
+            target_ids = [blob.id for img, blob in restored if img == table.target]
+            rows = table.data[table.data['Blob1'].isin(source_ids) | table.data['Blob2'].isin(target_ids)]
+            for id1, id2 in zip(rows['Blob1'].tolist(), rows['Blob2'].tolist()):
+                blob = table.source.annotations.blobById(id1) if id1 >= 0 else table.target.annotations.blobById(id2)
+                if blob is not None:
+                    table.data.loc[(table.data['Blob1'] == id1) & (table.data['Blob2'] == id2), 'Class'] = blob.class_name
+
+        self.correspTableChanged.emit()
+
+    def restorePointClasses(self, classes):
+        """
+        Put back the classes of annotation points, given as (image, point, class), for undo and redo.
+        """
+
+        for img, point, class_name in classes:
+            if self.canRestoreClass(class_name) and point in img.annotations.annpoints:
+                self.setPointClass(img, point, class_name)
+
+    def restoreGroups(self, groups):
+        """
+        Put back the groups of regions, given as (image, region, group), for undo and redo.
+        """
+
+        for img, blob, group in groups:
+            blob.group = group
+            img.annotations.table_needs_update = True
+
+        if groups:
+            self.updateGenets()
 
     def updateCorrespondences(self, operation, img, blobs_added, blob_removed, class_name=""):
 
         flag_update_table = False
+        class_changes = []
 
         if operation == "ADD":
             # WARNING: correspondences are not updated automatically!
@@ -810,7 +883,7 @@ class Project(QObject):
         elif operation == "CLASS_CHANGED":
             # The class is updated along the entire temporal sequence.
             blob = blobs_added[0]
-            self.assignClassByGenet(class_name, blob.genet)
+            class_changes = self.assignClassByGenet(class_name, blob.genet)
             flag_update_table = True
 
         else:
@@ -819,6 +892,9 @@ class Project(QObject):
         # update the table in the comparison panel
         if flag_update_table:
             self.correspTableChanged.emit()
+
+        # the regions a change of class reached
+        return class_changes
 
     def addPoint(self, img, point, notify=True):
 

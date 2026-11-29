@@ -6,6 +6,7 @@ from source import Device
 
 from source.Blob import Blob
 from source.tools.Tool import Tool
+from source.tools import utils
 
 import os
 import cv2
@@ -584,15 +585,7 @@ class SAMInteractive(Tool):
         pen.setWidth(2)
         pen.setCosmetic(True)
 
-        if self.blob_to_correct is None:
-            brush = QBrush(Qt.SolidPattern)
-            brush.setColor(Qt.white)
-        else:
-            brush = self.viewerplus.project.classBrushFromName(self.blob_to_correct)
-
-        brush.setStyle(Qt.Dense4Pattern)
-
-        blob.qpath_gitem = scene.addPath(blob.qpath, pen, brush)
+        blob.qpath_gitem = scene.addPath(blob.qpath, pen, utils.previewBrush())
         blob.qpath_gitem.setZValue(1)
         blob.qpath_gitem.setOpacity(self.viewerplus.transparency_value)
 

@@ -2115,34 +2115,29 @@ class QtImageViewerPlus(QtImageViewer):
 
         self.saveUndo()
 
-    @pyqtSlot(str)
-    def assignClass(self, class_name):
+    def assignClass(self, class_name, history=None):
         """
-        Assign the given class to the selected blobs.
+        Assign the given class to the selected blobs and points. The changes are recorded in history, an Undo
+        (this viewer's by default); saving the undo step is up to the caller.
         """
         for blob in self.selected_blobs:
-
-            self.undo_data.setBlobClass(blob, class_name)
-            self.project.setBlobClass(self.image, blob, class_name)
-            brush = self.project.classBrushFromName(blob)
-            blob.qpath_gitem.setBrush(brush)
+            self.setBlobClass(blob, class_name, history)
 
         for annpoint in self.selected_annpoints:
-
-            self.project.setPointClass(self.image, annpoint, class_name)
-            brush = self.project.classBrushFromName(annpoint)
-            annpoint.ellipse_gitem.setBrush(brush)
+            self.setAnnPointClass(annpoint, class_name, history)
 
         self.scene.invalidate()
 
-
-    def setBlobClass(self, blob, class_name):
+    def setBlobClass(self, blob, class_name, history=None):
 
         if blob.class_name == class_name:
             return
 
-        self.undo_data.setBlobClass(blob, class_name)
-        self.project.setBlobClass(self.image, blob, class_name)
+        if history is None:
+            history = self.undo_data
+
+        for change in self.project.setBlobClass(self.image, blob, class_name):
+            history.setBlobClass(*change)
 
         if blob.qpath_gitem:
             brush = self.project.classBrushFromName(blob)
@@ -2150,26 +2145,42 @@ class QtImageViewerPlus(QtImageViewer):
             self.scene.invalidate()
 
     def updateBlobClass(self, img, class_name, blob):
+        """
+        Repaint a region whose class was changed elsewhere, e.g. through a region linked to it on another map.
+        """
+        if self.image == img and blob.qpath_gitem:
+            brush = self.project.classBrushFromName(blob)
+            blob.qpath_gitem.setBrush(brush)
+            self.scene.invalidate()
 
-        if self.image == img:
-            self.undo_data.setBlobClass(blob, class_name)
-
-            if blob.qpath_gitem:
-                brush = self.project.classBrushFromName(blob)
-                blob.qpath_gitem.setBrush(brush)
-                self.scene.invalidate()
-
-    def setAnnPointClass(self, annpoint, class_name):
+    def setAnnPointClass(self, annpoint, class_name, history=None):
 
         if annpoint.class_name == class_name:
             return
 
-        self.project.setPointClass(self.image, annpoint, class_name)
+        if history is None:
+            history = self.undo_data
 
-        if annpoint.cross1_gitem:
+        history.setPointClass(self.image, annpoint, annpoint.class_name, class_name)
+        self.project.setPointClass(self.image, annpoint, class_name)
+        self.updateAnnPointClass(self.image, class_name, annpoint)
+
+    def updateAnnPointClass(self, img, class_name, annpoint):
+        """
+        Repaint an annotation point whose class was changed.
+        """
+        if self.image == img and annpoint.cross1_gitem:
             brush = self.project.classBrushFromName(annpoint)
             annpoint.ellipse_gitem.setBrush(brush)
             self.scene.invalidate()
+
+    def recordGroupChanges(self, groups_before):
+        """
+        Record the regions whose group is no longer the one in groups_before, a list of (region, group).
+        """
+        for blob, old_group in groups_before:
+            if blob.group != old_group:
+                self.undo_data.setBlobGroup(self.image, blob, old_group, blob.group)
 
 ###### UNDO STUFF #####
 
@@ -2186,7 +2197,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.tools.tools["SAMINTERACTIVE"].undo_click()
             return
         
-        if self.tools.tool == "FOURCLICKS":
+        if self.tools.tool == "FOURCLICKS" and len(self.tools.pick_points.points) > 0:
             self.tools.tools["FOURCLICKS"].undo_click()
             return
 
@@ -2217,14 +2228,13 @@ class QtImageViewerPlus(QtImageViewer):
             self.selectionChanged.emit()
             self.drawBlob(blob)
 
-        for (blob, class_name) in operation['class']:
-            self.project.setBlobClass(self.image, blob, class_name)
-            brush = self.project.classBrushFromName(blob)
-            #this might apply to blobs NOT in this image (or rendered)
-            if blob.qpath_gitem:
-                blob.qpath_gitem.setBrush(brush)
+        # after the regions, since these may apply to ones that have just come back; last change first
+        self.project.restoreBlobClasses([(img, blob, old) for img, blob, old, new in reversed(operation['class'])])
+        self.project.restorePointClasses([(img, pt, old) for img, pt, old, new in reversed(operation['pointclass'])])
+        self.project.restoreGroups([(img, blob, old) for img, blob, old, new in reversed(operation['group'])])
 
         self.updateVisibility()
+        return operation
 
     def redo(self):
         operation = self.undo_data.redo()
@@ -2246,12 +2256,12 @@ class QtImageViewerPlus(QtImageViewer):
             self.selectionChanged.emit()
             self.drawBlob(blob)
 
-        for (blob, class_name) in operation['newclass']:
-            self.project.setBlobClass(self.image, blob, class_name)
-            brush = self.project.classBrushFromName(blob)
-            blob.qpath_gitem.setBrush(brush)
+        self.project.restoreBlobClasses([(img, blob, new) for img, blob, old, new in operation['class']])
+        self.project.restorePointClasses([(img, pt, new) for img, pt, old, new in operation['pointclass']])
+        self.project.restoreGroups([(img, blob, new) for img, blob, old, new in operation['group']])
 
         self.updateVisibility()
+        return operation
 
 
     def resizeEvent(self, event):

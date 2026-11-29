@@ -21,11 +21,17 @@
 
 import io
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QImage, QPixmap, QBrush, QPen, qRgb, qRgba
+from PyQt5.QtGui import QImage, QPixmap, QBrush, QPen, QColor, qRgb, qRgba
 import numpy as np
 import cv2
 from skimage.draw import line
 import datetime
+
+# the fill of a region still being segmented: a faint white tint, so that what is underneath stays visible
+PREVIEW_FILL_ALPHA = 50
+
+def previewBrush():
+    return QBrush(QColor(255, 255, 255, PREVIEW_FILL_ALPHA))
 
 def drawBlob(blob, brush, scene, transparency_value, redraw=True):
     """
@@ -44,8 +50,6 @@ def drawBlob(blob, brush, scene, transparency_value, redraw=True):
     pen = QPen(Qt.white)
     pen.setWidth(2)
     pen.setCosmetic(True)
-
-    brush.setStyle(Qt.Dense4Pattern)  # Dense4pattern is forced for this type of regions
 
     blob.qpath_gitem = scene.addPath(blob.qpath, pen, brush)
     blob.qpath_gitem.setZValue(1)

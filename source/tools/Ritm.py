@@ -538,11 +538,5 @@ class Ritm(Tool):
 
         scene = self.viewerplus.scene
 
-        # create the suitable brush
-        if self.blob_to_correct is None:
-            brush = QBrush(Qt.SolidPattern)
-            brush.setColor(Qt.white)
-        else:
-            brush = self.viewerplus.project.classBrushFromName(self.blob_to_correct)
-
-        utils.drawBlob(blob, brush, scene, self.viewerplus.transparency_value, redraw=False)
+        # the same fill for a new region and for one being edited
+        utils.drawBlob(blob, utils.previewBrush(), scene, self.viewerplus.transparency_value, redraw=False)
