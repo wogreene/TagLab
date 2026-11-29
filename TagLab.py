@@ -2241,6 +2241,11 @@ class TagLab(QMainWindow):
 
         logfile.info(msg)
 
+        # without a map the buttons of the tools are disabled, and so are their keys
+        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0)
+        if event.key() in tool_keys and len(self.project.images) == 0:
+            return
+
         if event.key() == Qt.Key_Escape:
             for viewer in (self.viewerplus, self.viewerplus2):
 
@@ -2318,7 +2323,7 @@ class TagLab(QMainWindow):
         elif event.key() == Qt.Key_U:
 
             # update grid cell state
-            if self.btnGrid.isChecked():
+            if self.btnGrid.isChecked() and self.activeviewer is not None:
                 pos = self.cursor().pos()
                 self.activeviewer.updateCellState(pos.x(), pos.y(), None)
 
@@ -2419,6 +2424,8 @@ class TagLab(QMainWindow):
             print("Conservative: " + str(active_annotations.refine_conservative))
 
         elif event.key() == Qt.Key_Space:
+            if self.activeviewer is None or self.activeviewer.image is None:
+                return
             if self.activeviewer.tools.tool == "MATCH":
                 self.createMatch()
             else:
@@ -3278,6 +3285,9 @@ class TagLab(QMainWindow):
         """
         Activate the "ruler" tool. The tool allows to measure the distance between two points or between two blob centroids.
         """
+        if self.activeviewer is None or self.activeviewer.image is None:
+            return
+
         self.setTool("RULER")
         if self.scale_widget is None:
             self.scale_widget = QtScaleWidget(parent=self)
@@ -3449,7 +3459,7 @@ class TagLab(QMainWindow):
         Select all blobs in the active viewer.
         """
         view = self.activeviewer
-        if view is None:
+        if view is None or view.image is None:
             return
         view.selectAllBlobs()
         logfile.info("[OP-SELECT] All blobs have been selected.")
@@ -3459,7 +3469,7 @@ class TagLab(QMainWindow):
         Deselect all blobs in the active viewer.
         """
         view = self.activeviewer
-        if view is None:
+        if view is None or view.image is None:
             return
         view.selectNoneBlobs()
         logfile.info("[OP-SELECT] All blobs have been deselected.")
@@ -3469,7 +3479,7 @@ class TagLab(QMainWindow):
         Invert the selection of blobs in the active viewer.
         """
         view = self.activeviewer
-        if view is None:
+        if view is None or view.image is None:
             return
         view.selectInverseBlobs()
         logfile.info("[OP-SELECT] Selection has been inverted.")
