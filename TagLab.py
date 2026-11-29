@@ -279,6 +279,7 @@ class TagLab(QMainWindow):
         self.btnSam                = self.newButton("sam.png", "SAM - all instances in an area", flatbuttonstyle, self.sam)
         self.btnFourClicks         = self.newButton("dexter.png",   "4-clicks segmentation",  flatbuttonstyle, self.fourClicks)
         self.btnRitm               = self.newButton("ritm.png",     "Positive/negative clicks segmentation", flatbuttonstyle, self.ritm)
+        self.btnIsolate            = self.newButton("isolate.png",  "Isolate Clicker: outline many corals at once", flatbuttonstyle, self.isolateClicker)
         self.btnRows               = self.newButton("brick.png",     "Rows analysis",      flatbuttonstyle, self.rows)
 
         self.btnAssign             = self.newButton("bucket.png",   "Assign class to region",   flatbuttonstyle, self.assign)
@@ -323,6 +324,7 @@ class TagLab(QMainWindow):
         layout_tools.addWidget(self.btnPoint)
         layout_tools.addWidget(self.btnFourClicks)
         layout_tools.addWidget(self.btnRitm)
+        layout_tools.addWidget(self.btnIsolate)
         layout_tools.addWidget(self.btnFreehand)
         layout_tools.addWidget(self.btnWatershed)
         #layout_tools.addWidget(self.btnBricksSegmentation)
@@ -2242,7 +2244,7 @@ class TagLab(QMainWindow):
         logfile.info(msg)
 
         # without a map the buttons of the tools are disabled, and so are their keys
-        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0)
+        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0, Qt.Key_I)
         if event.key() in tool_keys and len(self.project.images) == 0:
             return
 
@@ -2252,6 +2254,7 @@ class TagLab(QMainWindow):
                 # RESET CURRENT OPERATION
                 viewer.resetSelection()
                 viewer.resetTools()
+                viewer.tools.tools["ISOLATE"].stopAndKeep()
 
                 message = "[TOOL][" + viewer.tools.tool + "] Current operation has been canceled."
                 logfile.info(message)
@@ -2422,6 +2425,15 @@ class TagLab(QMainWindow):
         elif event.key() == Qt.Key_BracketRight:
             active_annotations.refine_conservative *= 1.1
             print("Conservative: " + str(active_annotations.refine_conservative))
+
+        elif event.key() == Qt.Key_I and not (modifiers & Qt.ControlModifier):
+            # ACTIVATE "ISOLATE CLICKER" TOOL
+            self.isolateClicker()
+
+        elif event.key() == Qt.Key_V and not (modifiers & Qt.ControlModifier):
+            # NEXT REGION TO REVIEW (ISOLATE CLICKER)
+            if self.activeviewer is not None and self.activeviewer.image is not None:
+                self.activeviewer.tools.tools["ISOLATE"].reviewNext()
 
         elif event.key() == Qt.Key_Space:
             if self.activeviewer is None or self.activeviewer.image is None:
@@ -3161,6 +3173,7 @@ class TagLab(QMainWindow):
         self.btnCreateCrack.setChecked(False)
         self.btnFourClicks.setChecked(False)
         self.btnRitm.setChecked(False)
+        self.btnIsolate.setChecked(False)
         self.btnSam.setChecked(False)
         self.btnSamInteractive.setChecked(False)
         self.btnCreateGrid.setChecked(False)
@@ -3191,6 +3204,7 @@ class TagLab(QMainWindow):
             "FOURCLICKS"   : ["4-click"      , self.btnFourClicks],
             "MATCH"        : ["Match"        , self.btnMatch],
             "RITM"         : ["Ritm"         , self.btnRitm],
+            "ISOLATE"      : ["Isolate Clicker", self.btnIsolate],
             "SAM"            : ["Sam", self.btnSam],
             "SAMINTERACTIVE" : ["Saminteractive", self.btnSamInteractive]
             # "SAM_NEW"    : ["Sam New", self.btnSam_new],
@@ -3346,6 +3360,13 @@ class TagLab(QMainWindow):
         The segmentation is performed by adding positive or negative clicks.
         """
         self.setTool("RITM")
+
+    @pyqtSlot()
+    def isolateClicker(self):
+        """
+        Activate the "Isolate Clicker" tool: a point on each coral, then all of them are outlined at once.
+        """
+        self.setTool("ISOLATE")
 
     @pyqtSlot()
     def matchTool(self):
@@ -5062,7 +5083,7 @@ class TagLab(QMainWindow):
 
         for button in [self.btnMove, self.btnPoint, self.btnAssign, self.btnEditBorder, self.btnCut, self.btnFreehand,
                        self.btnCreateCrack, self.btnWatershed, self.btnBricksSegmentation, self.btnRows, self.btnRuler, self.btnFourClicks,
-                       self.btnRitm,self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid]:
+                       self.btnRitm, self.btnIsolate, self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid]:
             button.setEnabled(len(self.project.images) > 0)
 
         for button in [self.btnSplitScreen, self.btnAutoMatch, self.btnMatch]:

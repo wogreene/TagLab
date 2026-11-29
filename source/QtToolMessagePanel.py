@@ -7,7 +7,7 @@
 # All rights reserved.
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QWidget, QLabel, QVBoxLayout, QSizePolicy
+from PyQt5.QtWidgets import QWidget, QLabel, QHBoxLayout, QPushButton, QVBoxLayout, QSizePolicy
 
 
 class QtToolMessagePanel(QWidget):
@@ -32,11 +32,20 @@ class QtToolMessagePanel(QWidget):
         self.message_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.message_label.setWordWrap(True)
         self.message_label.setTextFormat(Qt.RichText)
-        self.message_label.setStyleSheet("padding: 10px;")
+        # the panel draws the background, also behind the buttons
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.message_label.setStyleSheet("padding: 10px; background: transparent;")
+
+        # Buttons, if the tool has any
+        self.buttons = []
+        self.buttons_layout = QHBoxLayout()
+        self.buttons_layout.setContentsMargins(10, 0, 10, 10)
+        self.buttons_layout.addStretch()
 
         # Layout
         layout = QVBoxLayout()
         layout.addWidget(self.message_label)
+        layout.addLayout(self.buttons_layout)
         layout.setContentsMargins(0, 0, 0, 0)
         self.setLayout(layout)
 
@@ -48,7 +57,41 @@ class QtToolMessagePanel(QWidget):
         # Initially hidden
         self.hide()
 
-    def showMessage(self, text, status='info', timeout=None):
+    def setActions(self, actions):
+        """
+        Show a button for each of the actions, a list of (text, function to call).
+        """
+        actions = actions or []
+
+        # the buttons are reused when they are the same, so that updating the text does not get in the way of a click
+        if [button.text() for button in self.buttons] == [text for text, _ in actions]:
+            for button, (_, function) in zip(self.buttons, actions):
+                button.clicked.disconnect()
+                button.clicked.connect(lambda checked=False, f=function: f())
+            return
+
+        for button in self.buttons:
+            self.buttons_layout.removeWidget(button)
+            button.hide()
+            button.deleteLater()
+        self.buttons = []
+
+        for i, (text, function) in enumerate(actions):
+            button = QPushButton(text)
+            # the keys go on working as if it was not there
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setCursor(Qt.PointingHandCursor)
+            color = "rgb(0, 120, 60)" if i == 0 else "rgb(80, 80, 80)"
+            hover = "rgb(0, 150, 75)" if i == 0 else "rgb(110, 110, 110)"
+            button.setStyleSheet("QPushButton { background-color: " + color + "; color: white; border: none; "
+                                 "border-radius: 4px; padding: 5px 14px; }"
+                                 "QPushButton:hover { background-color: " + hover + "; }")
+            button.clicked.connect(lambda checked=False, f=function: f())
+            self.buttons_layout.insertWidget(i, button)
+            button.show()    # at once, for the panel to make room for it
+            self.buttons.append(button)
+
+    def showMessage(self, text, status='info', timeout=None, actions=None):
         """
         Display a message in the panel.
         
@@ -56,12 +99,14 @@ class QtToolMessagePanel(QWidget):
             text: HTML-formatted message text
             status: Message type ('info', 'warning', 'error', 'progress') - for future styling
             timeout: Auto-hide after this many milliseconds (None = no auto-hide)
+            actions: Buttons to show below the text, a list of (text, function to call)
         """
         if not text:
             self.clear()
             return
 
         self.message_label.setText(text)
+        self.setActions(actions)
         self.show()
         self.raise_()
 
@@ -85,6 +130,7 @@ class QtToolMessagePanel(QWidget):
         """
         self.auto_hide_timer.stop()
         self.message_label.clear()
+        self.setActions(None)
         self.hide()
 
     def setStatus(self, status):
@@ -105,13 +151,16 @@ class QtToolMessagePanel(QWidget):
         bg_color = colors.get(status, colors['info'])
         self.setStyleSheet(f"background-color: {bg_color}; color: white; border-radius: 5px;")
 
+    def switchPosition(self):
+        """Move the panel to the other corner."""
+        self.position = 'bottom-left' if self.position == 'top-left' else 'top-left'
+        self.updatePosition()
+
     def enterEvent(self, event):
         """Toggle panel position when mouse enters."""
-        if self.position == 'top-left':
-            self.position = 'bottom-left'
-        else:
-            self.position = 'top-left'
-        self.updatePosition()
+        # with buttons it stays put, or they could not be pressed
+        if not self.buttons:
+            self.switchPosition()
         super(QtToolMessagePanel, self).enterEvent(event)
 
     def updatePosition(self):
@@ -125,6 +174,10 @@ class QtToolMessagePanel(QWidget):
             
         max_width = viewport.width() - 2 * self.margin
         self.setMaximumWidth(max_width)
+        # the text and the buttons may just have changed
+        self.setMinimumWidth(min(380, max_width) if self.buttons else 0)
+        self.layout().invalidate()
+        self.layout().activate()
         self.adjustSize()
         
         if self.position == 'top-left':

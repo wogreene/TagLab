@@ -341,9 +341,9 @@ class QtImageViewerPlus(QtImageViewer):
         # tools - additional initialization
         self.tools.tools["SELECTAREA"].setWorkingAreaStyle(self.working_area_pen)
 
-    def showMessage(self, text, status='info', timeout=None):
-        """Show a message in the integrated message panel."""
-        self.toolsMessagePanel.showMessage(text, status, timeout)
+    def showMessage(self, text, status='info', timeout=None, actions=None):
+        """Show a message in the integrated message panel, with buttons if any: a list of (text, function)."""
+        self.toolsMessagePanel.showMessage(text, status, timeout, actions)
         self.toolsMessagePanel.updatePosition()
 
     def updateMessage(self, text):
@@ -529,6 +529,8 @@ class QtImageViewerPlus(QtImageViewer):
         self.setImg(channel_img, zoomf, scene_size, sampling_img)
 
     def clear(self):
+
+        self.tools.tools["ISOLATE"].imageClosing()
 
         # clear selection and undo
         self.selected_blobs = []
@@ -1187,12 +1189,12 @@ class QtImageViewerPlus(QtImageViewer):
         if tool in ["FREEHAND", "RULER", "FOURCLICKS", "PLACEANNPOINT", "ASSIGN"] or (tool in ["CUT", "EDITBORDER", "RITM"] and len(self.selected_blobs) > 1):
             self.resetSelection()
 
-        if tool == "RITM" or tool == "SAMINTERACTIVE" or tool == "WATERSHED":
+        if tool == "RITM" or tool == "SAMINTERACTIVE" or tool == "WATERSHED" or tool == "ISOLATE":
             self.setContextMenuPolicy(Qt.NoContextMenu)
         else:
             self.setContextMenuPolicy(Qt.CustomContextMenu)
 
-        if tool == "SELECTPOINTS" or tool == "SELECTAREA" or tool == "RITM" or tool == "RULER":
+        if tool == "SELECTPOINTS" or tool == "SELECTAREA" or tool == "RITM" or tool == "RULER" or tool == "ISOLATE":
             QApplication.setOverrideCursor(Qt.CrossCursor)
 
         if tool == "WATERSHED":
@@ -1403,7 +1405,7 @@ class QtImageViewerPlus(QtImageViewer):
         mods = event.modifiers()
 
         if (event.button() == Qt.LeftButton and self.alt_click_negative
-                and self.tools.tool in ("RITM", "SAMINTERACTIVE")
+                and self.tools.tool in ("RITM", "SAMINTERACTIVE", "ISOLATE")
                 and mods & Qt.ShiftModifier and mods & Qt.AltModifier
                 and not (mods & (Qt.ControlModifier | Qt.MetaModifier))):
             (x, y) = self.clipScenePos(scenePos)
@@ -1416,7 +1418,8 @@ class QtImageViewerPlus(QtImageViewer):
             self.leftMouseButtonPressed.emit(x, y)
 
             if mods & Qt.ShiftModifier and (self.tools.tool in ["WATERSHED", "FREEHAND", "EDITBORDER", "CUT",\
-                "ASSIGN", "RULER", "FOURCLICKS", "RITM", "MATCH", "PLACEANNPOINT", "SAM", "SAMINTERACTIVE"]):
+                "ASSIGN", "RULER", "FOURCLICKS", "RITM", "MATCH", "PLACEANNPOINT", "SAM", "SAMINTERACTIVE",
+                "ISOLATE"]):
                 self.tools.leftPressed(x, y, mods)
 
             elif mods & Qt.AltModifier and self.tools.tool == "WATERSHED":
@@ -1446,7 +1449,7 @@ class QtImageViewerPlus(QtImageViewer):
 
         if event.button() == Qt.RightButton:
             (x, y) = self.clipScenePos(scenePos)
-            if self.tools.tool == "RITM" or self.tools.tool == "SAMINTERACTIVE" or self.tools.tool == "WATERSHED":
+            if self.tools.tool in ("RITM", "SAMINTERACTIVE", "WATERSHED", "ISOLATE"):
                 self.tools.rightPressed(x, y, mods)
 
             else:
@@ -1601,6 +1604,25 @@ class QtImageViewerPlus(QtImageViewer):
 
             self.scene_overlay.invalidate()
             self.invalidateScene()
+
+    def showRegion(self, blob):
+        """
+        Centre the view on a region, with some of the map around it.
+        """
+        SHARE_OF_VIEW = 0.4
+
+        width, height = max(1.0, float(blob.bbox[2])), max(1.0, float(blob.bbox[3]))
+        zoom = SHARE_OF_VIEW * min(self.viewport().width() / width, self.viewport().height() / height)
+        self.zoom_factor = min(max(zoom, self.ZOOM_FACTOR_MIN), self.ZOOM_FACTOR_MAX)
+
+        self.resetTransform()
+        self.scale(self.zoom_factor, self.zoom_factor)
+        self.centerOn(float(blob.bbox[1]) + width / 2.0, float(blob.bbox[0]) + height / 2.0)
+
+        self.updateScaleBar(self.zoom_factor)
+        self.updateAnnotationScale()
+        self.scene_overlay.invalidate()
+        self.invalidateScene()
 
     def updateScaleBar(self, zoom_factor):
 
@@ -2213,6 +2235,9 @@ class QtImageViewerPlus(QtImageViewer):
         if self.tools.tool == "SAMINTERACTIVE" and self.tools.tools["SAMINTERACTIVE"].hasPoints():
             self.tools.tools["SAMINTERACTIVE"].undo_click()
             return
+
+        if self.tools.tool == "ISOLATE" and self.tools.tools["ISOLATE"].undo_click():
+            return
         
         if self.tools.tool == "FOURCLICKS" and len(self.tools.pick_points.points) > 0:
             self.tools.tools["FOURCLICKS"].undo_click()
@@ -2250,11 +2275,16 @@ class QtImageViewerPlus(QtImageViewer):
         self.project.restoreBlobClasses([(img, blob, old) for img, blob, old, new in reversed(operation['class'])])
         self.project.restorePointClasses([(img, pt, old) for img, pt, old, new in reversed(operation['pointclass'])])
         self.project.restoreGroups([(img, blob, old) for img, blob, old, new in reversed(operation['group'])])
+        self.tools.tools["ISOLATE"].operationUndone(operation)
 
         self.updateVisibility()
         return operation
 
     def redo(self):
+
+        if self.tools.tool == "ISOLATE" and self.tools.tools["ISOLATE"].redo_click():
+            return
+
         operation = self.undo_data.redo()
         if operation is None:
             return
@@ -2278,6 +2308,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.project.restoreBlobClasses([(img, blob, new) for img, blob, old, new in operation['class']])
         self.project.restorePointClasses([(img, pt, new) for img, pt, old, new in operation['pointclass']])
         self.project.restoreGroups([(img, blob, new) for img, blob, old, new in operation['group']])
+        self.tools.tools["ISOLATE"].operationRedone(operation)
 
         self.updateVisibility()
         return operation

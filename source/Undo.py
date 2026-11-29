@@ -67,6 +67,12 @@ class Undo(object):
             self.operations.pop(0)
         self.position = len(self.operations) - 1
 
+    def lastOperation(self):
+        """
+        The last operation made, or None.
+        """
+        return self.operations[self.position] if 0 <= self.position < len(self.operations) else None
+
     def undo(self):
         if len(self.operations) == 0:
             return None

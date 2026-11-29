@@ -21,6 +21,7 @@ from source.tools.Match import Match
 from source.tools.SelectPoints import SelectPoints
 from source.tools.SelectArea import SelectArea
 from source.tools.Ritm import Ritm
+from source.tools.IsolateClicker import IsolateClicker
 from source.tools.PlaceAnnPoint import PlaceAnnPoint
 
 from PyQt5.QtCore import Qt, QObject, QPointF, QRectF, QFileInfo, QDir, pyqtSlot, pyqtSignal, QT_VERSION_STR
@@ -82,6 +83,7 @@ class Tools(QObject):
             "SELECTPOINTS": SelectPoints(self.viewerplus, self.pick_points),
             "SELECTAREA": SelectArea(self.viewerplus, self.pick_points),
             "RITM": Ritm(self.viewerplus, self.corrective_points),
+            "ISOLATE": IsolateClicker(self.viewerplus),
             "ROWS": Rows(self.viewerplus),
         }
         if self.SAM_is_available:   #just if SAM is available
@@ -113,6 +115,7 @@ class Tools(QObject):
         # reset each tool
         self.tools["FOURCLICKS"].reset()
         self.tools["RITM"].reset()
+        self.tools["ISOLATE"].reset()
         self.tools["SELECTPOINTS"].reset()
         self.tools["SELECTAREA"].reset()
         self.tools["WATERSHED"].reset()
