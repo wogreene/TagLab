@@ -282,12 +282,13 @@ class QtTablePanel(QWidget):
 
             if type(blob_or_point) == Point:
                 point = blob_or_point
-                new_row = {'Id': point.id, 'Type': 'P', 'Class': point.class_name, 'Area': 0}
+                new_row = {'Id': point.id, 'Group': "", 'Type': 'P', 'Class': point.class_name, 'Area': 0}
             else:
                 blob = blob_or_point
                 scale_factor = self.active_image.pixelSize()
                 area = round(blob.area * (scale_factor) * (scale_factor) / 100, 2)
-                new_row = {'Id': blob.id, 'Type': 'R', 'Class': blob.class_name, 'Area': area}
+                group = "" if blob.group is None else str(blob.group)
+                new_row = {'Id': blob.id, 'Group': group, 'Type': 'R', 'Class': blob.class_name, 'Area': area}
 
             df = pd.DataFrame([new_row])
             self.data = pd.concat([self.data, df])
