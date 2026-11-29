@@ -35,12 +35,12 @@ import platform
 import pandas as pd
 import importlib
 
-from PyQt5.QtCore import Qt, QSize, QMargins, QDir, QPoint, QPointF, QRectF, QTimer, pyqtSlot, pyqtSignal, QSettings, QFileInfo, QModelIndex
-from PyQt5.QtGui import QFontDatabase, QFont, QPixmap, QIcon, QKeySequence, QPen, QImageReader, QImage
+from PyQt5.QtCore import Qt, QEvent, QSize, QMargins, QDir, QPoint, QPointF, QRectF, QTimer, pyqtSlot, pyqtSignal, QSettings, QFileInfo, QModelIndex
+from PyQt5.QtGui import QColor, QFontDatabase, QFont, QPixmap, QIcon, QKeyEvent, QKeySequence, QPen, QImageReader, QImage
 from PyQt5.QtWidgets import QApplication, QWidget, QMainWindow, QFileDialog, QComboBox, QMenuBar, QMenu, QSizePolicy, QScrollArea, \
     QLabel, QToolButton, QPushButton, QSlider, QCheckBox, \
     QMessageBox, QGroupBox, QLayout, QHBoxLayout, QVBoxLayout, QFrame, QDockWidget, QTextEdit, QAction, \
-    QDialog
+    QDialog, QShortcut
 
 from source.QtExportDXF import QtDXFExport  # Import the dxf export dialog
 from source.QtExportSVG import QtSVGExport  # Import the svg export dialog
@@ -70,6 +70,8 @@ import source.RasterOps as rasterops
 import source.Device as Device
 from source.ScrollBarStyle import ScrollBarStyler
 from source.QtToastMessage import ToastDismisser
+from source.QtSweep import isEditingText
+from source.Sweep import DONE as SWEEP_DONE, FLAGGED as SWEEP_FLAGGED
 from source.QtImageViewerPlus import QtImageViewerPlus
 from source.QtMapViewer import QtMapViewer
 from source.QtSettingsWidget import QtSettingsWidget
@@ -292,6 +294,7 @@ class TagLab(QMainWindow):
         # self.btnSplitBlob   = self.newButton("split.png",    "Split Blob",            flatbuttonstyle1, self.splitBlob)
 
         self.btnAutoClassification = self.newButton("auto.png", "Fully auto semantic segmentation", flatbuttonstyle, self.selectClassifier)
+        self.btnSweep              = self.newButton("sweep.png", "Guided sweep: go over the area one cell at a time (TAB: done, next)", flatbuttonstyle, self.toggleSweep)
         self.btnCreateGrid         = self.newButton("grid.png", "Create grid",                flatbuttonstyle, self.createGrid)
         self.btnGrid               = self.newButton("grid-edit.png", "Active/disactive grid operations", flatbuttonstyle, self.toggleGrid)
         self.btnSplitScreen        = self.newButton("split.png", "Split screen",              flatbuttonstyle, self.toggleComparison)
@@ -344,6 +347,7 @@ class TagLab(QMainWindow):
         layout_tools.addWidget(labelSeparator3) #separator-----------------------------------
         layout_tools.addWidget(self.btnCreateGrid)
         layout_tools.addWidget(self.btnGrid)
+        layout_tools.addWidget(self.btnSweep)
         layout_tools.addWidget(labelSeparator4) #separator-----------------------------------
         layout_tools.addWidget(self.btnSplitScreen)
         layout_tools.addWidget(self.btnAutoMatch)
@@ -741,6 +745,19 @@ class TagLab(QMainWindow):
         self.settings_widget.general_settings.altNegativeClickChanged[bool].connect(self.viewerplus2.setAltClickNegative)
         self.settings_widget.general_settings.minRegionAreaChanged[bool, float].connect(self.viewerplus.setMinRegionArea)
         self.settings_widget.general_settings.minRegionAreaChanged[bool, float].connect(self.viewerplus2.setMinRegionArea)
+        for viewer in (self.viewerplus, self.viewerplus2):
+            viewer.sweep.changed.connect(self.updateSweepPreview)
+            viewer.sweep.closed.connect(self.sweepClosed)
+
+        # TAB is only taken while a sweep is on: otherwise it goes from one field to the next, as usual
+        self.sweepNext = QShortcut(QKeySequence(Qt.Key_Tab), self)
+        self.sweepBack = QShortcut(QKeySequence(Qt.SHIFT + Qt.Key_Backtab), self)
+        self.sweepNext.activated.connect(lambda: self.sweepKey(False))
+        self.sweepBack.activated.connect(lambda: self.sweepKey(True))
+        for shortcut in (self.sweepNext, self.sweepBack):
+            shortcut.setAutoRepeat(False)
+            shortcut.setEnabled(False)
+
         # resetting the tools unloads their networks, which are then loaded again on the chosen device
         self.settings_widget.general_settings.useGpuChanged[bool].connect(lambda _: self.viewerplus.tools.resetTools())
         self.settings_widget.general_settings.useGpuChanged[bool].connect(lambda _: self.viewerplus2.tools.resetTools())
@@ -3379,6 +3396,81 @@ class TagLab(QMainWindow):
         self.setTool("ISOLATE")
 
     @pyqtSlot()
+    def toggleSweep(self):
+        """
+        Switch the guided sweep on or off.
+        """
+        on = self.btnSweep.isChecked()
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+
+        if on:
+            if not viewer.sweep.start():
+                self.btnSweep.setChecked(False)
+                return
+            for other in (self.viewerplus, self.viewerplus2):
+                if other is not viewer:
+                    other.sweep.startQuietly()
+        else:
+            for other in (self.viewerplus, self.viewerplus2):
+                other.sweep.stop()
+
+        self.sweepNext.setEnabled(on)
+        self.sweepBack.setEnabled(on)
+        self.updateSweepPreview()
+
+    @pyqtSlot()
+    def sweepClosed(self):
+        """
+        The sweep was closed from its panel.
+        """
+        self.btnSweep.setChecked(False)
+        self.toggleSweep()
+
+    def sweepKey(self, backwards):
+        """
+        TAB or SHIFT + TAB, while a sweep is on.
+        """
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+
+        if isEditingText(viewer):
+            item = viewer.scene.focusItem()
+            widget = QApplication.focusWidget()
+            if item is not None and widget is viewer:
+                key = Qt.Key_Backtab if backwards else Qt.Key_Tab
+                event = QKeyEvent(QEvent.KeyPress, key, Qt.ShiftModifier if backwards else Qt.NoModifier)
+                viewer.scene.sendEvent(item, event)
+            elif backwards:
+                self.focusPreviousChild()
+            else:
+                self.focusNextChild()
+            return
+
+        if backwards:
+            viewer.sweep.goBack()
+        else:
+            viewer.sweep.advance()
+
+    @pyqtSlot()
+    def updateSweepPreview(self):
+        """
+        Show on the map preview the cells of the sweep.
+        """
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        controller = viewer.sweep
+        cells = []
+        if controller.isOn() and viewer.img_map is not None:
+            size = np.array([viewer.img_map.width(), viewer.img_map.height()], dtype=float)
+            sweep = controller.sweep
+            fills = {SWEEP_DONE: QColor(0, 200, 90, 110), SWEEP_FLAGGED: QColor(255, 150, 0, 160)}
+            for index in range(len(sweep)):
+                state = sweep.state(index)
+                if state in fills:
+                    cells.append((sweep.polygon(index) / size, fills[state], None))
+            cells.append((sweep.frame.corners / size, None, QColor(255, 255, 255, 160)))
+            cells.append((sweep.polygon(sweep.current) / size, None, QColor(255, 255, 0)))
+        self.mapviewer.setCells(cells)
+
+    @pyqtSlot()
     def seedTimepoint(self):
         """
         Activate the "Seed from Timepoint" tool: the corals outlined at another timepoint are outlined again here.
@@ -4952,6 +5044,7 @@ class TagLab(QMainWindow):
                 self.activeviewer.thumb = QPixmap.fromImage(thumb)
             self.mapviewer.setPixmap(self.activeviewer.thumb)
             self.mapviewer.setOpacity(0.5)
+            self.updateSweepPreview()
 
     def updatePanels(self):
         """
@@ -5117,7 +5210,7 @@ class TagLab(QMainWindow):
 
         for button in [self.btnMove, self.btnPoint, self.btnAssign, self.btnEditBorder, self.btnCut, self.btnFreehand,
                        self.btnCreateCrack, self.btnWatershed, self.btnBricksSegmentation, self.btnRows, self.btnRuler, self.btnFourClicks,
-                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid]:
+                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid, self.btnSweep]:
             button.setEnabled(len(self.project.images) > 0)
 
         for button in [self.btnSplitScreen, self.btnAutoMatch, self.btnMatch]:

@@ -20,8 +20,8 @@
 """ PyQt map viewer widget.
 """
 
-from PyQt5.QtCore import Qt, QRectF, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QImage, QPixmap, QPainter, QBrush, QPen, QPalette, QColor, qRgb, qRgba, qRed, qGreen, qBlue
+from PyQt5.QtCore import Qt, QPointF, QRectF, pyqtSignal, pyqtSlot
+from PyQt5.QtGui import QImage, QPixmap, QPainter, QBrush, QPen, QPalette, QPolygonF, QColor, qRgb, qRgba, qRed, qGreen, qBlue
 from PyQt5.QtWidgets import QGraphicsView, QGraphicsScene, QSizePolicy
 
 
@@ -70,6 +70,7 @@ class QtMapViewer(QGraphicsView):
         self.overlay_image.fill(self.HIGHLIGHT_COLOR)
 
         self.pixmapitem = None
+        self.cell_items = []
 
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         #self.setMinimumHeight(100)
@@ -84,8 +85,28 @@ class QtMapViewer(QGraphicsView):
         self.imgheight = 0
         self.PREFERRED_SIZE = preferred_size
         
+    def setCells(self, cells):
+        """
+        Show cells over the map: a list of (polygon, colour of the fill or None, colour of the line or None), with the
+        corners as fractions of the size of the map.
+        """
+        for item in self.cell_items:
+            self.scene.removeItem(item)
+        self.cell_items = []
+
+        if self.pixmapitem is None:
+            return
+        for points, fill, line in cells:
+            polygon = QPolygonF([QPointF(x * self.imgwidth, y * self.imgheight) for x, y in points])
+            pen = QPen(Qt.NoPen) if line is None else QPen(line, 2)
+            pen.setCosmetic(True)
+            item = self.scene.addPolygon(polygon, pen, QBrush(Qt.NoBrush) if fill is None else QBrush(fill))
+            item.setZValue(1)
+            self.cell_items.append(item)
+
     def clear(self):
 
+        self.setCells([])
         if self.pixmapitem is not None:
             self.scene.removeItem(self.pixmapitem)
             self.pixmapitem = None

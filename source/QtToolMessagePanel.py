@@ -16,6 +16,9 @@ class QtToolMessagePanel(QWidget):
     Designed to be embedded in the QtImageViewerPlus layout.
     """
 
+    # with buttons, it is at least this wide
+    MINIMUM_WIDTH = 380
+
     def __init__(self, parent=None):
         super(QtToolMessagePanel, self).__init__(parent)
 
@@ -38,9 +41,8 @@ class QtToolMessagePanel(QWidget):
 
         # Buttons, if the tool has any
         self.buttons = []
-        self.buttons_layout = QHBoxLayout()
+        self.buttons_layout = self.createButtonsLayout()
         self.buttons_layout.setContentsMargins(10, 0, 10, 10)
-        self.buttons_layout.addStretch()
 
         # Layout
         layout = QVBoxLayout()
@@ -90,6 +92,11 @@ class QtToolMessagePanel(QWidget):
             self.buttons_layout.insertWidget(i, button)
             button.show()    # at once, for the panel to make room for it
             self.buttons.append(button)
+
+    def createButtonsLayout(self):
+        layout = QHBoxLayout()
+        layout.addStretch()
+        return layout
 
     def showMessage(self, text, status='info', timeout=None, actions=None):
         """
@@ -175,7 +182,7 @@ class QtToolMessagePanel(QWidget):
         max_width = viewport.width() - 2 * self.margin
         self.setMaximumWidth(max_width)
         # the text and the buttons may just have changed
-        self.setMinimumWidth(min(380, max_width) if self.buttons else 0)
+        self.setMinimumWidth(min(self.MINIMUM_WIDTH, max_width) if self.buttons else 0)
         self.layout().invalidate()
         self.layout().activate()
         self.adjustSize()

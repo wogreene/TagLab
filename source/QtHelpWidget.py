@@ -123,6 +123,8 @@ class QtHelpWidget(QWidget):
         self.gridlayout4.addWidget(QLabel("Group Regions"), 10, 0)
         self.gridlayout4.addWidget(QLabel("Ungroup Regions"), 11, 0)
         self.gridlayout4.addWidget(QLabel("Next Region to Review"), 12, 0)
+        self.gridlayout4.addWidget(QLabel("Sweep: Cell Done, Next"), 13, 0)
+        self.gridlayout4.addWidget(QLabel("Sweep: Cell Before"), 14, 0)
         self.gridlayout4.addWidget(QLabel("<b>Click</b>"), 0, 1)
         self.gridlayout4.addWidget(QLabel("<b>Click + Shift</b>"), 1, 1)
         self.gridlayout4.addWidget(QLabel("<b>SPACE</b>"), 2, 1)
@@ -136,6 +138,8 @@ class QtHelpWidget(QWidget):
         self.gridlayout4.addWidget(QLabel("<b>G</b>"), 10, 1)
         self.gridlayout4.addWidget(QLabel("<b>Shift+G</b>"), 11, 1)
         self.gridlayout4.addWidget(QLabel("<b>V</b>"), 12, 1)
+        self.gridlayout4.addWidget(QLabel("<b>TAB</b>"), 13, 1)
+        self.gridlayout4.addWidget(QLabel("<b>Shift+TAB</b>"), 14, 1)
 
         self.groupbox_commands.setLayout(self.gridlayout4)
 

@@ -40,6 +40,7 @@ from source.Label import Label
 import source.Mask as Mask
 
 from source.QtImageViewer import QtImageViewer
+from source.QtSweep import SweepController
 from source.QtToolMessagePanel import QtToolMessagePanel
 from source.QtToastMessage import QtToastMessage
 
@@ -249,6 +250,9 @@ class QtImageViewerPlus(QtImageViewer):
         self.warningToast = QtToastMessage(self)
         self.min_region_enabled = True
         self.min_region_cm2 = 15.0
+
+        # going over the map one cell at a time
+        self.sweep = SweepController(self)
 
         self.undo_data = Undo()
 
@@ -532,6 +536,7 @@ class QtImageViewerPlus(QtImageViewer):
 
         self.tools.tools["ISOLATE"].imageClosing()
         self.tools.tools["SEED"].imageClosing()
+        self.sweep.imageClosing()
 
         # clear selection and undo
         self.selected_blobs = []
@@ -1623,14 +1628,13 @@ class QtImageViewerPlus(QtImageViewer):
         """
         self.showBox(blob.bbox)
 
-    def showBox(self, bbox):
+    def showBox(self, bbox, share=0.4, least_zoom=0.0):
         """
-        Centre the view on a box (top, left, width, height), with some of the map around it.
+        Centre the view on a box (top, left, width, height), which takes the given share of it, with some of the map
+        around it.
         """
-        SHARE_OF_VIEW = 0.4
-
         width, height = max(1.0, float(bbox[2])), max(1.0, float(bbox[3]))
-        zoom = SHARE_OF_VIEW * min(self.viewport().width() / width, self.viewport().height() / height)
+        zoom = max(least_zoom, share * min(self.viewport().width() / width, self.viewport().height() / height))
         self.zoom_factor = min(max(zoom, self.ZOOM_FACTOR_MIN), self.ZOOM_FACTOR_MAX)
 
         self.resetTransform()
@@ -2343,6 +2347,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.updateScaleBar(self.zoom_factor)
         self.updateViewer()
         self.updateMessagePanelPosition()
+        self.sweep.panel.updatePosition()
         event.accept()
 
 
