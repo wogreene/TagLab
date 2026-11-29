@@ -178,16 +178,16 @@ class Grid(QObject):
         cell_width = self.width / self.ncol
         cell_height = self.height / self.nrow
 
-        c = int((x - self.offx)/ cell_width)
-        r = int((y - self.offy) / cell_height)
+        c = int(np.floor((x - self.offx) / cell_width))
+        r = int(np.floor((y - self.offy) / cell_height))
+
+        if not (0 <= r < self.nrow and 0 <= c < self.ncol):
+            return
 
         if state is None:
             self.cell_values[r, c] = (self.cell_values[r, c] + 1) % 3
         else:
-            if (1 <= r <= self.nrow) and (1 <= c <= self.ncol):
-                self.cell_values[r, c] = state
-            else:
-                return
+            self.cell_values[r, c] = state
         self.undrawGrid()
         self.drawGrid()
 
