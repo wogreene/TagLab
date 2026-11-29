@@ -12,8 +12,9 @@ class Undo(object):
 
     @staticmethod
     def emptyOperation():
-        # 'remove' and 'add' hold regions; the others (image, region or point, old value, new value)
-        return { 'remove':[], 'add':[], 'class':[], 'pointclass':[], 'group':[] }
+        # 'remove' and 'add' hold regions; 'matches' (table, rows removed, rows added); the others
+        # (image, region or point, old value, new value)
+        return { 'remove':[], 'add':[], 'class':[], 'pointclass':[], 'group':[], 'matches':[] }
 
     def addBlob(self, blob):
         self.operation['remove'].append(blob)
@@ -30,6 +31,9 @@ class Undo(object):
     def setBlobGroup(self, img, blob, old_group, new_group):
         self.operation['group'].append((img, blob, old_group, new_group))
 
+    def setMatches(self, table, removed, added):
+        self.operation['matches'].append((table, removed, added))
+
     def renameClass(self, old_name, new_name):
         """
         Keep the history in step with a class that has been renamed in the dictionary.
@@ -42,6 +46,9 @@ class Undo(object):
                 operation[key][:] = [(img, ann, renamed(old), renamed(new)) for img, ann, old, new in operation[key]]
             for blob in operation['add'] + operation['remove']:
                 blob.class_name = renamed(blob.class_name)
+            for table, removed, added in operation['matches']:
+                for rows in (removed, added):
+                    rows['Class'] = rows['Class'].map(renamed)
 
     def saveUndo(self):
         """

@@ -71,6 +71,9 @@ class Genet:
                 blob1 = corrs.source.annotations.blobById(id1)
                 blob2 = corrs.target.annotations.blobById(id2)
 
+                if blob1 is None or blob2 is None:   # a match left over from a region that is gone
+                    continue
+
                 if blob1.genet != blob2.genet:
                     link(blob1.genet, blob2.genet)
 
@@ -94,11 +97,11 @@ class Genet:
                 id2 = int(row['Blob2'])
                 
                 if id1 != -1:
-                    blob1 = corrs.source.annotations.blobById(id1)
-                    corrs.data.loc[index, 'Genet'] = blob1.genet
+                    blob = corrs.source.annotations.blobById(id1)
                 else:
-                    blob2 = corrs.target.annotations.blobById(id2)
-                    corrs.data.loc[index, 'Genet'] = blob2.genet
+                    blob = corrs.target.annotations.blobById(id2)
+                if blob is not None:
+                    corrs.data.loc[index, 'Genet'] = blob.genet
 
 
 

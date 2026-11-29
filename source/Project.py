@@ -581,6 +581,60 @@ class Project(QObject):
 
         return corresp_tables
 
+    def matchSnapshot(self, img):
+        """
+        The matches of a map as they are now, to find out afterwards what an operation did to them.
+        """
+
+        return [(table, table.data.copy()) for table in self.findCorrespTables(img)]
+
+    def matchChanges(self, snapshot):
+        """
+        What has happened to the matches since matchSnapshot, as a list of (table, rows removed, rows added).
+        """
+
+        # the genet of a row is worked out from the matches, so a different one is not a change
+        columns = ['Blob1', 'Blob2', 'Area1', 'Area2', 'Class', 'Action', 'Split\\Fuse']
+
+        def keys(data):
+            return pd.Series(list(data[columns].astype(str).itertuples(index=False, name=None)),
+                             index=data.index, dtype=object)
+
+        changes = []
+        for table, before in snapshot:
+            old, new = keys(before), keys(table.data)
+            removed = before[~old.isin(set(new)).to_numpy()].copy()
+            added = table.data[~new.isin(set(old)).to_numpy()].copy()
+            if len(removed) or len(added):
+                changes.append((table, removed, added))
+
+        return changes
+
+    def restoreMatches(self, changes):
+        """
+        For each (table, rows to take out, rows to put back), as undo and redo do.
+        """
+
+        for table, take_out, put_back in changes:
+            data = table.data
+            pairs = set(zip(take_out['Blob1'], take_out['Blob2'])) | set(zip(put_back['Blob1'], put_back['Blob2']))
+            keep = np.array([pair not in pairs for pair in zip(data['Blob1'], data['Blob2'])], dtype=bool)
+
+            # a row whose region has gone in the meantime is not brought back
+            def exists(img, blob_id):
+                return blob_id < 0 or img.annotations.blobById(blob_id) is not None
+
+            valid = np.array([exists(table.source, id1) and exists(table.target, id2)
+                              for id1, id2 in zip(put_back['Blob1'], put_back['Blob2'])], dtype=bool)
+
+            parts = [part for part in (data[keep], put_back[valid]) if len(part)]
+            table.data = pd.concat(parts) if parts else data[keep]
+            table.sort_data()
+
+        if changes:
+            self.updateGenets()
+            self.correspTableChanged.emit()
+
     def updateGenets(self):
         """
         Update the genets information in the regions and in the correspondences' tables.

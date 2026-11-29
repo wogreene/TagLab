@@ -9,6 +9,7 @@ from source.genutils import cropQImage, maskToQImage, floatmapToQImage
 
 import os
 import numpy as np
+from scipy import ndimage as ndi
 
 import torch
 
@@ -64,6 +65,10 @@ RITM_MAX_NETWORK_SIDE = 2048
 RITM_BASE_BYTES = 2.6 * (1 << 30)
 RITM_BYTES_PER_PIXEL_SCALED = 38.0
 
+# When an edited region falls into several parts, a part with no positive click in it is kept only if it is mostly
+# made of the original region and is at least this fraction of the largest part. The rest are stray fragments.
+RITM_MIN_PIECE_FRACTION = 0.02
+
 
 class Ritm(Tool):
 
@@ -92,6 +97,8 @@ class Ritm(Tool):
         message += "<p>- SHIFT + LMB to add a point inside the instance (positive)<br/>\
                     - SHIFT + RMB to add a point outside the instance (negative)<br/>\
                     - CTRL + Z to remove last point</p>"
+        message += "<p>With one region selected, the points edit it. If it falls into separate parts,<br/>\
+                    each becomes a region of its own. A negative point on a part leaves it out.</p>"
         message += "<p>SPACEBAR to confirm segmentation</p>"
 
         self.tool_message = f'<div style="text-align: left;">{message}</div>'
@@ -392,34 +399,76 @@ class Ritm(Tool):
                        self.current_blobs.append(blob)
 
                 if self.blob_to_correct is not None:
-                    mask_to_correct = self.blob_to_correct.getMask()
-                    box_to_correct = self.blob_to_correct.bbox
-                    biggest_blob = None
-                    biggest_intersection = -1.0
-
-                    for blob in self.current_blobs:
-                        intersection = intersectMask(mask_to_correct, box_to_correct , blob.getMask(), blob.bbox)
-                        if intersection is None:
-                           intersecting_pixels = 0
-                        else:
-                           intersecting_pixels = np.count_nonzero(intersection[0])
-
-                        if intersecting_pixels > biggest_intersection:
-                           biggest_intersection = intersecting_pixels
-                           biggest_blob = blob
-                    if biggest_blob is not None:
-                        self.current_blobs = [biggest_blob]
+                    self.current_blobs = self.piecesOfEditedRegion(self.current_blobs)
 
                 for blob in self.current_blobs:
                     if blob is not None:
                       self.drawBlob(blob)
 
-                self.infoMessage.emit("Segmentation done.")
+                if self.blob_to_correct is not None and len(self.current_blobs) > 1:
+                    self.infoMessage.emit("Segmentation done: the region will be split into " +
+                                          str(len(self.current_blobs)) + " regions.")
+                else:
+                    self.infoMessage.emit("Segmentation done.")
 
         else:
             self.reset()
 
         self.log.emit("[TOOL][RITM] Segmentation ends.")
+
+    def piecesOfEditedRegion(self, blobs):
+        """
+        Of the parts an edited region has fallen into, the ones to keep, the main one first: the one sharing most
+        with the original, those holding a positive point, and other sizeable parts of the original. A part with
+        a negative point on it, and no positive one, is left out.
+        """
+
+        if len(blobs) < 2:
+            return blobs
+
+        original_mask = self.blob_to_correct.getMask()
+        original_box = self.blob_to_correct.bbox
+
+        measured = []
+        for blob in blobs:
+            mask = blob.getMask()
+            intersection = intersectMask(original_mask, original_box, mask, blob.bbox)
+            shared = 0 if intersection is None else np.count_nonzero(intersection[0])
+            measured.append((shared, np.count_nonzero(mask), mask, blob))
+
+        measured.sort(key=lambda m: m[0], reverse=True)
+        largest = max(size for _, size, _, _ in measured)
+
+        def holds(points, mask, box):
+            for point in points:
+                x = int(point[0]) - box[1]
+                y = int(point[1]) - box[0]
+                if 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]:
+                    return True
+            return False
+
+        def chosen(mask, blob):
+            return holds(self.points.positive_points, mask, blob.bbox)
+
+        def refused(mask, blob):
+            # the network may cut a hole around a negative point instead of dropping the part: that counts too
+            return not chosen(mask, blob) and \
+                holds(self.points.negative_points, ndi.binary_fill_holes(mask), blob.bbox)
+
+        others = []
+        for shared, size, mask, blob in measured[1:]:
+            sizeable = shared >= 0.5 * size and size >= RITM_MIN_PIECE_FRACTION * largest
+            if (chosen(mask, blob) or sizeable) and not refused(mask, blob):
+                others.append((mask, blob))
+
+        pieces = [blob for _, blob in others]
+
+        # the main part goes only when it is refused in favour of a part that was asked for
+        _, _, main_mask, main = measured[0]
+        if not (refused(main_mask, main) and any(chosen(mask, blob) for mask, blob in others)):
+            pieces.insert(0, main)
+
+        return pieces
 
     def loadNetwork(self):
 
@@ -465,16 +514,24 @@ class Ritm(Tool):
         message = "[TOOL][RITM][BLOB-CREATED]"
         created = []
 
-        # WARNING!! In the editing mode only the biggest blob is considered (e.g. it is not possible to subdivide
-        # an existing blob in two blobs)
         if len(self.current_blobs)>0:
             if self.blob_to_correct is not None:
-                new_blob = self.current_blobs[0]
-                new_blob.class_name = self.blob_to_correct.class_name
-                utils.undrawBlob(new_blob, self.viewerplus.scene, redraw=False)
-                self.viewerplus.updateBlob(self.blob_to_correct, new_blob, selected=True)
-                message = "[TOOL][RITM][BLOB-EDITED]"
-                self.blobInfo.emit(new_blob, message)
+                original = self.blob_to_correct
+                for piece in self.current_blobs:
+                    utils.undrawBlob(piece, self.viewerplus.scene, redraw=False)
+                    piece.class_name = original.class_name
+                    piece.note = original.note
+                    piece.data = original.data.copy()
+                    piece.group = original.group
+
+                if len(self.current_blobs) == 1:
+                    self.viewerplus.updateBlob(original, self.current_blobs[0], selected=True)
+                    self.blobInfo.emit(self.current_blobs[0], "[TOOL][RITM][BLOB-EDITED]")
+                else:
+                    self.blobInfo.emit(original, "[TOOL][RITM][BLOB-SPLIT]")
+                    self.viewerplus.replaceBlobWithPieces(original, self.current_blobs)
+                    for piece in self.current_blobs:
+                        self.blobInfo.emit(piece, message)
             else:
                 for blob in self.current_blobs:
 
@@ -488,6 +545,10 @@ class Ritm(Tool):
 
                 self.viewerplus.project.updateCorrespondences("ADD", self.viewerplus.image, self.current_blobs, None, "")
                 created = list(self.current_blobs)
+
+        elif self.blob_to_correct is not None:
+            # nothing came of the edit: the region stays as it was
+            self.viewerplus.drawBlob(self.blob_to_correct)
 
         self.viewerplus.saveUndo()
         self.viewerplus.resetSelection()

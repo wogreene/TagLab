@@ -2096,6 +2096,23 @@ class QtImageViewerPlus(QtImageViewer):
         if redraw:
             self.scene.invalidate()
 
+    def replaceBlobWithPieces(self, blob, pieces):
+        """
+        Replace a region with the pieces it has been broken into. Its matches with other maps pass to the pieces,
+        and undoing brings them back along with the region.
+        """
+        matches = self.project.matchSnapshot(self.image)
+
+        self.removeBlob(blob, redraw=False)
+        for piece in pieces:
+            self.addBlob(piece, selected=True, redraw=False)
+        self.project.updateCorrespondences("REPLACE", self.image, pieces, [blob], "")
+
+        for change in self.project.matchChanges(matches):
+            self.undo_data.setMatches(*change)
+
+        self.scene.invalidate()
+
     def deleteSelectedBlobs(self):
 
         if len(self.selected_blobs) > 0:
@@ -2229,6 +2246,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.drawBlob(blob)
 
         # after the regions, since these may apply to ones that have just come back; last change first
+        self.project.restoreMatches([(table, added, removed) for table, removed, added in reversed(operation['matches'])])
         self.project.restoreBlobClasses([(img, blob, old) for img, blob, old, new in reversed(operation['class'])])
         self.project.restorePointClasses([(img, pt, old) for img, pt, old, new in reversed(operation['pointclass'])])
         self.project.restoreGroups([(img, blob, old) for img, blob, old, new in reversed(operation['group'])])
@@ -2256,6 +2274,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.selectionChanged.emit()
             self.drawBlob(blob)
 
+        self.project.restoreMatches(operation['matches'])
         self.project.restoreBlobClasses([(img, blob, new) for img, blob, old, new in operation['class']])
         self.project.restorePointClasses([(img, pt, new) for img, pt, old, new in operation['pointclass']])
         self.project.restoreGroups([(img, blob, new) for img, blob, old, new in operation['group']])
