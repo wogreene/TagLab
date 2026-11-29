@@ -85,6 +85,21 @@ class ClassifierModule(nn.Module):
         return out
 
 
+class AdaptiveAvgPool2d(nn.AdaptiveAvgPool2d):
+    """
+    nn.AdaptiveAvgPool2d that also works on an Apple GPU, which cannot pool to a size that does not divide the
+    input evenly. That case is computed on the CPU.
+    """
+    def forward(self, input):
+        if input.device.type == "mps":
+            size = self.output_size
+            height, width = (size, size) if isinstance(size, int) else size
+            if input.shape[-2] % height or input.shape[-1] % width:
+                return super().forward(input.cpu()).to(input.device)
+
+        return super().forward(input)
+
+
 class PSPModule(nn.Module):
     """
     Pyramid Scene Parsing module
@@ -98,7 +113,7 @@ class PSPModule(nn.Module):
         self.final = nn.Conv2d(out_features, n_classes, kernel_size=1)
 
     def _make_stage_1(self, in_features, size):
-        prior = nn.AdaptiveAvgPool2d(output_size=(size, size))
+        prior = AdaptiveAvgPool2d(output_size=(size, size))
         conv = nn.Conv2d(in_features, in_features//4, kernel_size=1, bias=False)
         bn = nn.BatchNorm2d(in_features//4, affine=affine_par)
         relu = nn.ReLU(inplace=True)

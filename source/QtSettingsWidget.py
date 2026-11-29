@@ -26,6 +26,8 @@ from PyQt5.QtGui import QIntValidator
 from PyQt5.QtWidgets import QWidget, QColorDialog, QListWidget, QStackedWidget, QComboBox, QSizePolicy, QLineEdit, \
     QLabel, QSpinBox, QDoubleSpinBox, QCheckBox, QPushButton, QHBoxLayout, QVBoxLayout, QFileDialog
 
+from source import Device
+
 # the trackpad problem it works around is a macOS one, so it is on by default there only
 ALT_CLICK_NEGATIVE_DEFAULT = platform.system() == "Darwin"
 
@@ -40,6 +42,7 @@ class generalSettingsWidget(QWidget):
     autosaveInfoChanged = pyqtSignal(int)
     altNegativeClickChanged = pyqtSignal(bool)
     minRegionAreaChanged = pyqtSignal(bool, float)
+    useGpuChanged = pyqtSignal(bool)
 
     def __init__(self, settings, taglab_dir, parent=None):
         super(generalSettingsWidget, self).__init__(parent)
@@ -116,12 +119,27 @@ class generalSettingsWidget(QWidget):
         layout_H4.addWidget(self.spinbox_min_region)
         layout_H4.addStretch()
 
+        gpu_names = {"cuda": "NVIDIA", "mps": "Apple"}
+        gpu_type = Device.gpuType()
+        self.checkbox_use_gpu = QCheckBox("Run the AI tools on the GPU")
+        if gpu_type is None:
+            self.checkbox_use_gpu.setText(self.checkbox_use_gpu.text() + " (none found)")
+            self.checkbox_use_gpu.setEnabled(False)
+        else:
+            self.checkbox_use_gpu.setText(self.checkbox_use_gpu.text() + " (" + gpu_names[gpu_type] + ")")
+            self.checkbox_use_gpu.setToolTip(
+                "The segmentation tools and the automatic classifier run on the graphics processor, which is much "
+                "faster.\nUntick it if one of them fails or runs out of memory. Changing this cancels a segmentation "
+                "in progress.")
+        self.checkbox_use_gpu.setChecked(gpu_type is not None and Device.USE_GPU_DEFAULT)
+
         layout = QVBoxLayout()
         layout.addLayout(layout_H1)
         layout.addLayout(layout_H2)
         layout.addLayout(layout_H3)
         layout.addWidget(self.checkbox_alt_negative)
         layout.addLayout(layout_H4)
+        layout.addWidget(self.checkbox_use_gpu)
 
         self.setLayout(layout)
 
@@ -136,6 +154,21 @@ class generalSettingsWidget(QWidget):
         self.checkbox_alt_negative.stateChanged.connect(self.altNegativeChanged)
         self.checkbox_min_region.stateChanged.connect(self.minRegionChanged)
         self.spinbox_min_region.valueChanged.connect(self.minRegionChanged)
+        self.checkbox_use_gpu.stateChanged.connect(self.useGpuToggled)
+
+    @pyqtSlot(int)
+    def useGpuToggled(self, status):
+
+        enabled = self.checkbox_use_gpu.isChecked()
+        self.settings.setValue(Device.USE_GPU_SETTING, enabled)
+        self.useGpuChanged.emit(enabled)
+
+    def setUseGpu(self, enabled):
+
+        # set the widget without saving: the value was just read from the settings
+        self.checkbox_use_gpu.blockSignals(True)
+        self.checkbox_use_gpu.setChecked(enabled and Device.gpuType() is not None)
+        self.checkbox_use_gpu.blockSignals(False)
 
     def minRegionChanged(self, _=None):
 
@@ -634,6 +667,7 @@ class QtSettingsWidget(QWidget):
         self.general_settings.setAutosaveInterval(self.autosave_interval, self.autosave_minutes)
         self.general_settings.setAltNegativeClick(
             self.settings.value("alt-click-negative-points", defaultValue=ALT_CLICK_NEGATIVE_DEFAULT, type=bool))
+        self.general_settings.setUseGpu(Device.gpuEnabled())
         self.general_settings.setMinRegionArea(
             self.settings.value("min-region-area-enabled", defaultValue=MIN_REGION_ENABLED_DEFAULT, type=bool),
             self.settings.value("min-region-area-cm2", defaultValue=MIN_REGION_AREA_CM2_DEFAULT, type=float))

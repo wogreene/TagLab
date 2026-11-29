@@ -78,6 +78,12 @@ class BasePredictor(object):
 
     def _get_prediction(self, image_nd, clicks_lists, is_image_changed):
         points_nd = self.get_points_nd(clicks_lists)
+
+        # On an Apple GPU the image and its mirror are passed one at a time: same result, about half the memory.
+        if image_nd.device.type == 'mps' and image_nd.shape[0] > 1:
+            return torch.cat([self.net(image_nd[i:i + 1], points_nd[i:i + 1])['instances']
+                              for i in range(image_nd.shape[0])])
+
         return self.net(image_nd, points_nd)['instances']
 
     def _get_transform_states(self):
@@ -114,7 +120,9 @@ class BasePredictor(object):
             neg_clicks = neg_clicks + (num_max_points - len(neg_clicks)) * [(-1, -1, -1)]
             total_clicks.append(pos_clicks + neg_clicks)
 
-        return torch.tensor(total_clicks, device=self.device)
+        # clicks made on a map are 64 bit floats, which Apple GPUs do not have
+        dtype = torch.float32 if torch.device(self.device).type == 'mps' else None
+        return torch.tensor(total_clicks, dtype=dtype, device=self.device)
 
     def get_states(self):
         return {

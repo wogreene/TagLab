@@ -2,6 +2,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication, QMessageBox
 from PyQt5.QtGui import QPen, QBrush, QColor, QPainterPath
 from source.genutils import qimageToNumpyArray, cropQImage
+from source import Device
 
 from source.Blob import Blob
 from source.tools.Tool import Tool
@@ -209,7 +210,12 @@ class SAMInteractive(Tool):
         self.image_cropped_np = qimageToNumpyArray(image_cropped)
         self.viewerplus.scene.removeItem(self.rect_item)
 
-        self.sampredictor_net.set_image(self.image_cropped_np)
+        # report a lack of memory instead of crashing
+        try:
+            self.sampredictor_net.set_image(self.image_cropped_np)
+        except RuntimeError as e:
+            self.reportFailure(e)
+            return
         self.pick_points.reset()
 
          # Create a semi-transparent overlay
@@ -406,9 +412,14 @@ class SAMInteractive(Tool):
                                                                                 self.image_cropped_np.shape[:2])
         
         # Make prediction given points
-        mask, score, logit = self.sampredictor_net.predict_torch(point_coords=transformed_points,
-                                                                 point_labels=input_labels,
-                                                                 multimask_output=False)
+        try:
+            mask, score, logit = self.sampredictor_net.predict_torch(point_coords=transformed_points,
+                                                                     point_labels=input_labels,
+                                                                     multimask_output=False)
+        except RuntimeError as e:
+            QApplication.restoreOverrideCursor()
+            self.reportFailure(e)
+            return
 
         # Move back to CPU
         mask = mask.detach().cpu().numpy()
@@ -666,26 +677,39 @@ class SAMInteractive(Tool):
                 return False
 
             else:
-                # Set the device; users should be using a CUDA GPU, otherwise tool is slow
-                device = torch.device("cuda:" + str(0) if torch.cuda.is_available() else "cpu")
+                # without a GPU the tool is slow
+                device = Device.bestDevice()
 
                 # Loading the model, returning the predictor
                 sam_model = sam_model_registry[self.sam_model_type](checkpoint=path)
-                sam_model.to(device=device)
-                self.sampredictor_net = SamPredictor(sam_model)
                 self.device = device
+                try:
+                    sam_model.to(device=device)
+                except RuntimeError as e:
+                    self.reportFailure(e)
+                    return False
+                self.sampredictor_net = SamPredictor(sam_model)
                 return True
 
         return True
+
+    def reportFailure(self, error):
+        """
+        The network raised an error: give up this segmentation and say why.
+        """
+        message = Device.failureMessage(error, self.device)
+        self.reset()
+
+        box = QMessageBox()
+        box.setText(message)
+        box.exec()
 
     def resetNetwork(self):
         """
         Reset the network
         """
-        torch.cuda.empty_cache()
-        if self.sampredictor_net is not None:
-            del self.sampredictor_net
-            self.sampredictor_net = None
+        self.sampredictor_net = None
+        Device.releaseMemory()
 
     def resetWorkArea(self):
         """

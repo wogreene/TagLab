@@ -11,6 +11,7 @@ from source.genutils import qimageToNumpyArray, cropQImage
 from PyQt5.QtWidgets import QApplication, QMessageBox
 from PyQt5.QtGui import QPen, QBrush
 from source import genutils
+from source import Device
 from source.tools.Tool import Tool
 from source.Blob import Blob
 
@@ -247,14 +248,7 @@ class Sam(Tool):
             models_dir = "models/"
             network_name = os.path.join(models_dir, sam_checkpoint)
 
-            if not torch.cuda.is_available():
-                print("CUDA NOT AVAILABLE! Using CPU.")
-                device = torch.device("cpu")
-            else:
-                device = torch.device("cuda")
-                print(f"CUDA available! Using GPU: {torch.cuda.get_device_name()}")
-
-            self.device = device
+            self.device = Device.bestDevice()
             self.sam_net = sam_model_registry[model_type](checkpoint=network_name)
             self.sam_net.to(device=self.device)
             
@@ -300,14 +294,13 @@ class Sam(Tool):
 
     def reset(self):
 
-        # Clean up GPU memory properly
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-        
         if self.sam_net is not None:
             del self.sam_net
             self.sam_net = None
             self.device = None
+
+        # Clean up GPU memory, once the network is gone
+        Device.releaseMemory()
         
         self.image_cropped = None
 
@@ -380,13 +373,16 @@ class Sam(Tool):
         if not self.loadNetwork():
             return
 
+        on_apple_gpu = self.device.type == "mps"
+
         mask_generator = SamAutomaticMaskGenerator(
             model=self.sam_net,
 
             # points_per_side = seed,
             points_per_side= seed,
             
-            points_per_batch=64,
+            # smaller batches on an Apple GPU: less than half the memory, and faster there
+            points_per_batch=16 if on_apple_gpu else 64,
             crop_n_layers = 0,
             pred_iou_thresh = 0.88,
             stability_score_thresh=  0.95,
@@ -398,6 +394,12 @@ class Sam(Tool):
             crop_n_points_downscale_factor = 1,
             output_mode = "binary_mask"
         )
+
+        if on_apple_gpu:
+            # Apple GPUs have no 64 bit floats, which segment_anything makes of the point coordinates
+            transform = mask_generator.predictor.transform
+            apply_coords = transform.apply_coords
+            transform.apply_coords = lambda coords, size: apply_coords(coords, size).astype(np.float32)
 
         image = genutils.qimageToNumpyArray(image)
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)

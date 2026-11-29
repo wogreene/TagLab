@@ -18,6 +18,7 @@ from models.isegm.inference import utils as ritmutils
 
 from source.tools import utils
 from source import RasterOps as rasterops
+from source import Device
 
 # The old limit was a flat 9 MPixels, which on a capable machine refused work areas it could
 # segment in a fraction of a second. These numbers replace it, and were measured by running the
@@ -34,9 +35,14 @@ RITM_RESPONSIVE_PIXEL_LIMIT_GPU = 20 * 1000 * 1000
 # 1.2s at 1 MPixel, 4.8s at 4.2 and 12.1s at 9.4; a laptop with a quarter of the threads is
 # several times slower again. Memory would allow far more than that on a large machine, so the
 # full-resolution limit on the CPU stays where this tool has always had it and only the scaled
-# path below extends what can be attempted. Note that TagLab only ever looks for CUDA, so a Mac
-# takes this path whatever hardware it has.
+# path below extends what can be attempted.
 RITM_RESPONSIVE_PIXEL_LIMIT_CPU = 9 * 1024 * 1024
+
+# An Apple GPU shares its memory with the rest of the program and follows the CPU limits, so that a
+# work area is treated the same way with or without it. Full resolution is also kept within half of
+# what macOS recommends for the GPU; the network was measured to peak at about 1.05 GB per
+# megapixel there (an M4 Pro, up to 8 megapixels).
+RITM_BYTES_PER_PIXEL_APPLE = 1.05 * (1 << 30) / 1.0e6
 
 # The scaled path holds its time well even without a GPU, because the network sees a fixed size
 # whatever the work area: 4.9s at 16.8 MPixels, 4.8s at 67 and 8.4s at 151, on 24 threads. Past
@@ -173,6 +179,11 @@ class Ritm(Tool):
         on_gpu = self.device is not None and self.device.type == "cuda"
         responsive = RITM_RESPONSIVE_PIXEL_LIMIT_GPU if on_gpu else RITM_RESPONSIVE_PIXEL_LIMIT_CPU
 
+        if self.device is not None and self.device.type == "mps":
+            gpu_memory = Device.appleMemoryLimit()
+            if gpu_memory:
+                responsive = min(responsive, max(4 * 1024 * 1024, int(gpu_memory * 0.5 / RITM_BYTES_PER_PIXEL_APPLE)))
+
         budget = self.memoryBudget()
         if budget is None:
             # no way to tell how much room there is: keep this tool's long-standing behaviour
@@ -229,16 +240,16 @@ class Ritm(Tool):
                 "Large work area ({:.0f} MPixels): segmenting at reduced detail. "
                 "Zoom in for a finer outline.".format(pixels / 1.0e6))
 
-        # CUDA memory to prevent crash
-        oom = False
+        # report a lack of memory instead of crashing
+        failure = None
         try:
             self.predictor.set_input_image(input_image)
-        except RuntimeError:  # Out of memory
-            oom = True
+        except RuntimeError as e:
+            failure = Device.failureMessage(e, self.device)
 
-        if oom:
+        if failure:
             box = QMessageBox()
-            box.setText("CUDA out of memory. Try to reduce the viewing area by zooming in.")
+            box.setText(failure)
             box.exec()
             return False
 
@@ -340,16 +351,16 @@ class Ritm(Tool):
             if save_status:
                 self.states.append(self.predictor.get_states())
 
-            oom = False
+            failure = None
             try:
                 pred = self.predictor.get_prediction(self.clicker, prev_mask=self.init_mask)
-            except RuntimeError:  # Out of memory
-                oom = True
+            except RuntimeError as e:
+                failure = Device.failureMessage(e, self.device)
 
-            if oom:
+            if failure:
                 self.reset()
                 box = QMessageBox()
-                box.setText("CUDA out of memory. Try to reduce the viewing area by zooming in.")
+                box.setText(failure)
                 box.exec()
             else:
                 segm_mask = pred > 0.5
@@ -369,7 +380,7 @@ class Ritm(Tool):
                     segm_mask = joint_mask[0]
 
                 segm_mask = segm_mask*255
-                torch.cuda.empty_cache()
+                Device.releaseMemory()
 
                 utils.undrawAllBlobs(self.current_blobs, self.viewerplus.scene)
                 self.current_blobs = []
@@ -419,12 +430,7 @@ class Ritm(Tool):
             model_name = 'ritm_corals.pth'
             model_path = os.path.join(os.path.join(self.viewerplus.taglab_dir, "models"), model_name)
 
-            if not torch.cuda.is_available():
-                print("CUDA NOT AVAILABLE!")
-                device = torch.device("cpu")
-            else:
-                device = torch.device("cuda:0")
-
+            device = Device.bestDevice()
             self.device = device
 
             try:
@@ -434,6 +440,8 @@ class Ritm(Tool):
                 self.predictor = get_predictor(self.ritm_net, device=device, **self.predictor_params)
 
             except Exception as e:
+                self.ritm_net = None
+                print("Could not load the Ritm network: " + str(e))
                 box = QMessageBox()
                 box.setText("Could not load the Ritm network. You might need to run update.py.")
                 box.exec()
@@ -442,13 +450,11 @@ class Ritm(Tool):
         return True
 
     def resetNetwork(self):
-        try:
-            torch.cuda.empty_cache()
-            if self.ritm_net is not None:
-                del self.ritm_net
-                self.ritm_net = None
-        except:
-            pass
+        # the predictor holds the network and the work area too
+        self.predictor = None
+        self.ritm_net = None
+        self.init_mask = None
+        Device.releaseMemory()
 
     def apply(self):
         """
@@ -502,6 +508,8 @@ class Ritm(Tool):
         """
         self.work_area_bbox = [0, 0, 0, 0]
         self.work_area_mask = None
+        # the steps to undo belong to this work area, and each holds a prediction the size of it
+        self.states = []
         if self.work_area_item is not None:
             self.viewerplus.scene.removeItem(self.work_area_item)
             self.work_area_item = None

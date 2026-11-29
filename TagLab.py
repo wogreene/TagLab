@@ -67,6 +67,7 @@ except Exception as e:
 import csv
 import source.Mask as Mask
 import source.RasterOps as rasterops
+import source.Device as Device
 from source.ScrollBarStyle import ScrollBarStyler
 from source.QtToastMessage import ToastDismisser
 from source.QtImageViewerPlus import QtImageViewerPlus
@@ -734,6 +735,9 @@ class TagLab(QMainWindow):
         self.settings_widget.general_settings.altNegativeClickChanged[bool].connect(self.viewerplus2.setAltClickNegative)
         self.settings_widget.general_settings.minRegionAreaChanged[bool, float].connect(self.viewerplus.setMinRegionArea)
         self.settings_widget.general_settings.minRegionAreaChanged[bool, float].connect(self.viewerplus2.setMinRegionArea)
+        # resetting the tools unloads their networks, which are then loaded again on the chosen device
+        self.settings_widget.general_settings.useGpuChanged[bool].connect(lambda _: self.viewerplus.tools.resetTools())
+        self.settings_widget.general_settings.useGpuChanged[bool].connect(lambda _: self.viewerplus2.tools.resetTools())
 
         self.settings_widget.drawing_settings.borderPenChanged[str, int].connect(self.viewerplus.setBorderPen)
         self.settings_widget.drawing_settings.selectionPenChanged[str, int].connect(self.viewerplus.setSelectionPen)
@@ -7087,11 +7091,11 @@ class TagLab(QMainWindow):
     #REFACTOR networks should be moved to a new class
     def resetNetworks(self):
 
-        torch.cuda.empty_cache()
-
         if self.classifier is not None:
             del self.classifier
             self.classifier = None
+
+        Device.releaseMemory()
 
     @pyqtSlot()
     def selectClassifier(self):

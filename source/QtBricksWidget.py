@@ -37,6 +37,7 @@ from models.isegm.inference.predictors import get_predictor
 from models.isegm.inference import utils
 from source.genutils import cropQImage, cropImage, qimageToNumpyArray, maskToQImage, rgbToQImage, floatmapToQImage
 from source.Mask import checkIntersection, intersectMask, paintMask
+from source import Device
 import random
 
 class QtBricksWidget(QWidget):
@@ -386,11 +387,7 @@ class QtBricksWidget(QWidget):
             model_name = 'ritm_corals.pth'
             model_path = os.path.join("models", model_name)
 
-            if not torch.cuda.is_available():
-                print("CUDA NOT AVAILABLE!")
-                device = torch.device("cpu")
-            else:
-                device = torch.device("cuda:0")
+            device = Device.bestDevice()
 
             try:
                 self.ritm_net = utils.load_is_model(model_path, device, cpu_dist_maps=False)
@@ -472,7 +469,7 @@ class QtBricksWidget(QWidget):
             segm_mask = pred > 0.5
             segm_mask = segm_mask.astype(np.int32)
             segm_mask = segm_mask*255
-            torch.cuda.empty_cache()
+            Device.releaseMemory()
 
             offsety = self.macroarea_blob.bbox[0] + bbox[0]
             offsetx = self.macroarea_blob.bbox[1] + bbox[1]

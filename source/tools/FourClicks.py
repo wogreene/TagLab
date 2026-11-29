@@ -1,11 +1,12 @@
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QMessageBox
 from PyQt5.QtGui import QImage
 
 import cv2
 
 from source.tools.Tool import Tool
 from source import genutils
+from source import Device
 
 import os
 import numpy as np
@@ -150,11 +151,20 @@ class FourClicks(Tool):
             input_dextr = np.concatenate((resize_image, extreme_heatmap[:, :, np.newaxis]), axis=2)
             inputs = torch.from_numpy(input_dextr.transpose((2, 0, 1))[np.newaxis, ...])
 
-            # Run a forward pass
-            inputs = inputs.to(self.device)
-            outputs = self.deepextreme_net.forward(inputs)
-            outputs = interpolate(outputs, size=(512, 512), mode='bilinear', align_corners=True)
-            outputs = outputs.to(torch.device('cpu'))
+            # Run a forward pass; report a lack of memory instead of crashing
+            try:
+                inputs = inputs.to(self.device)
+                outputs = self.deepextreme_net.forward(inputs)
+                outputs = interpolate(outputs, size=(512, 512), mode='bilinear', align_corners=True)
+                outputs = outputs.to(torch.device('cpu'))
+            except RuntimeError as e:
+                message = Device.failureMessage(e, self.device)
+                QApplication.restoreOverrideCursor()
+                self.reset()
+                box = QMessageBox()
+                box.setText(message)
+                box.exec()
+                return
 
             pred = np.transpose(outputs.data.numpy()[0, ...], (1, 2, 0))
             # A confidently negative logit makes exp(-pred) overflow to infinity, and numpy
@@ -221,22 +231,12 @@ class FourClicks(Tool):
             self.deepextreme_net.load_state_dict(new_state_dict)
             self.deepextreme_net.eval()
 
-            if not torch.cuda.is_available():
-                print("CUDA NOT AVAILABLE!")
-            else:
-                gpu_id = 0
-                device = torch.device("cuda:" + str(gpu_id) if torch.cuda.is_available() else "cpu")
-                self.deepextreme_net.to(device)
-                self.device = device
+            self.device = Device.bestDevice()
+            self.deepextreme_net.to(self.device)
 
     def resetNetwork(self):
-        try:
-            torch.cuda.empty_cache()
-            if self.deepextreme_net is not None:
-                del self.deepextreme_net
-                self.deepextreme_net = None
-        except:
-            pass
+        self.deepextreme_net = None
+        Device.releaseMemory()
 
     def reset(self):
         self.resetNetwork()
