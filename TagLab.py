@@ -280,6 +280,7 @@ class TagLab(QMainWindow):
         self.btnFourClicks         = self.newButton("dexter.png",   "4-clicks segmentation",  flatbuttonstyle, self.fourClicks)
         self.btnRitm               = self.newButton("ritm.png",     "Positive/negative clicks segmentation", flatbuttonstyle, self.ritm)
         self.btnIsolate            = self.newButton("isolate.png",  "Isolate Clicker: outline many corals at once", flatbuttonstyle, self.isolateClicker)
+        self.btnSeed               = self.newButton("seed.png",     "Seed from Timepoint: outline the corals of another timepoint again", flatbuttonstyle, self.seedTimepoint)
         self.btnRows               = self.newButton("brick.png",     "Rows analysis",      flatbuttonstyle, self.rows)
 
         self.btnAssign             = self.newButton("bucket.png",   "Assign class to region",   flatbuttonstyle, self.assign)
@@ -325,6 +326,7 @@ class TagLab(QMainWindow):
         layout_tools.addWidget(self.btnFourClicks)
         layout_tools.addWidget(self.btnRitm)
         layout_tools.addWidget(self.btnIsolate)
+        layout_tools.addWidget(self.btnSeed)
         layout_tools.addWidget(self.btnFreehand)
         layout_tools.addWidget(self.btnWatershed)
         #layout_tools.addWidget(self.btnBricksSegmentation)
@@ -601,6 +603,8 @@ class TagLab(QMainWindow):
 
         # SINGLE-VIEW DATA PANEL
         self.data_panel = QtTablePanel()
+        for viewer in (self.viewerplus, self.viewerplus2):
+            viewer.tools.tools["SEED"].regionsGrouped.connect(self.data_panel.rebuild)
         self.data_panel.selectionChanged.connect(self.showOnViewer)
         self.data_panel.selectionChanged.connect(self.updatePanelInfoSelected)
 
@@ -2244,7 +2248,7 @@ class TagLab(QMainWindow):
         logfile.info(msg)
 
         # without a map the buttons of the tools are disabled, and so are their keys
-        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0, Qt.Key_I)
+        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0, Qt.Key_I, Qt.Key_T)
         if event.key() in tool_keys and len(self.project.images) == 0:
             return
 
@@ -2255,6 +2259,7 @@ class TagLab(QMainWindow):
                 viewer.resetSelection()
                 viewer.resetTools()
                 viewer.tools.tools["ISOLATE"].stopAndKeep()
+                viewer.tools.tools["SEED"].stopAndKeep()
 
                 message = "[TOOL][" + viewer.tools.tool + "] Current operation has been canceled."
                 logfile.info(message)
@@ -2432,8 +2437,11 @@ class TagLab(QMainWindow):
 
         elif event.key() == Qt.Key_V and not (modifiers & Qt.ControlModifier):
             # NEXT REGION TO REVIEW (ISOLATE CLICKER)
-            if self.activeviewer is not None and self.activeviewer.image is not None:
-                self.activeviewer.tools.tools["ISOLATE"].reviewNext()
+            self.reviewNext()
+
+        elif event.key() == Qt.Key_T and not (modifiers & Qt.ControlModifier):
+            # ACTIVATE "SEED FROM TIMEPOINT" TOOL
+            self.seedTimepoint()
 
         elif event.key() == Qt.Key_Space:
             if self.activeviewer is None or self.activeviewer.image is None:
@@ -3174,6 +3182,7 @@ class TagLab(QMainWindow):
         self.btnFourClicks.setChecked(False)
         self.btnRitm.setChecked(False)
         self.btnIsolate.setChecked(False)
+        self.btnSeed.setChecked(False)
         self.btnSam.setChecked(False)
         self.btnSamInteractive.setChecked(False)
         self.btnCreateGrid.setChecked(False)
@@ -3205,6 +3214,7 @@ class TagLab(QMainWindow):
             "MATCH"        : ["Match"        , self.btnMatch],
             "RITM"         : ["Ritm"         , self.btnRitm],
             "ISOLATE"      : ["Isolate Clicker", self.btnIsolate],
+            "SEED"         : ["Seed from Timepoint", self.btnSeed],
             "SAM"            : ["Sam", self.btnSam],
             "SAMINTERACTIVE" : ["Saminteractive", self.btnSamInteractive]
             # "SAM_NEW"    : ["Sam New", self.btnSam_new],
@@ -3367,6 +3377,30 @@ class TagLab(QMainWindow):
         Activate the "Isolate Clicker" tool: a point on each coral, then all of them are outlined at once.
         """
         self.setTool("ISOLATE")
+
+    @pyqtSlot()
+    def seedTimepoint(self):
+        """
+        Activate the "Seed from Timepoint" tool: the corals outlined at another timepoint are outlined again here.
+        """
+        self.setTool("SEED")
+
+    def reviewNext(self):
+        """
+        Show the next region to review of the tools that outline many at once.
+        """
+        if self.activeviewer is None or self.activeviewer.image is None:
+            return
+
+        tools = self.activeviewer.tools
+        order = ["ISOLATE", "SEED"]
+        if tools.tool == "SEED":
+            order.reverse()
+        for key in order:
+            if tools.tools[key].regionsToReview():
+                tools.tools[key].reviewNext()
+                return
+        self.activeviewer.showWarning("No regions to review")
 
     @pyqtSlot()
     def matchTool(self):
@@ -5083,7 +5117,7 @@ class TagLab(QMainWindow):
 
         for button in [self.btnMove, self.btnPoint, self.btnAssign, self.btnEditBorder, self.btnCut, self.btnFreehand,
                        self.btnCreateCrack, self.btnWatershed, self.btnBricksSegmentation, self.btnRows, self.btnRuler, self.btnFourClicks,
-                       self.btnRitm, self.btnIsolate, self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid]:
+                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid]:
             button.setEnabled(len(self.project.images) > 0)
 
         for button in [self.btnSplitScreen, self.btnAutoMatch, self.btnMatch]:

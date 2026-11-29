@@ -40,6 +40,29 @@ def pixel_shift(source, target):
     return None
 
 
+def pixel_matrix(source, target):
+    """
+    The 3x3 matrix that takes the pixels of the source map to those of the target map, from their georeferencing
+    (whatever their resolutions and extents), or the identity if they have the same size and resolution. None if
+    there is no telling.
+    """
+
+    if source.georef_filename and target.georef_filename:
+        try:
+            with rio.open(source.georef_filename) as s, rio.open(target.georef_filename) as t:
+                if s.crs is not None and s.crs == t.crs:
+                    m = ~t.transform * s.transform
+                    return np.array([[m.a, m.b, m.c], [m.d, m.e, m.f], [0.0, 0.0, 1.0]])
+        except Exception:
+            # unreadable georeferencing: judge the maps by their size
+            pass
+
+    if pixel_shift(source, target) is not None:
+        return np.eye(3)
+
+    return None
+
+
 def copy_regions(source, target, shift):
     """
     Copies of the regions of the source map, moved by the shift, ready to be added to the target map. The regions

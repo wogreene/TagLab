@@ -74,7 +74,7 @@ class IsolateSession(object):
         self.skipped = []    # those of them that gave nothing the last time
         self.undone = []     # what undo took back, for redo: ("add" or "remove", list of points)
         self.done = []       # what can be undone, in order
-        self.runs = []       # (undo operation, points it consumed, regions to review)
+        self.runs = []       # (undo operation, points it consumed, regions to review, what else it did)
         self.review = []     # ids of the regions to review, the worst first
 
     def add(self, point):
@@ -84,8 +84,29 @@ class IsolateSession(object):
         self.points = [p for p in self.points if p is not point]
         self.skipped = [p for p in self.skipped if p is not point]
 
+    def replayExtra(self, extra, undone):
+        """
+        Undo or redo what else a run did.
+        """
+
     def isSkipped(self, point):
         return any(p is point for p in self.skipped)
+
+
+class Proposal(object):
+    """
+    An outline that may become a region.
+    """
+
+    def __init__(self, point, isolate, score, least=SKIP_SCORE, always_review=False, anchor=None):
+
+        self.point = point                    # what it was asked for with
+        self.isolate = isolate                # None if nothing was found
+        self.score = score                    # how good it is expected to be: the best ones go first
+        self.least = least                    # it is not made below this score
+        self.always_review = always_review
+        # a point (x, y) inside it: what is cut off from there is lost
+        self.anchor = anchor if anchor is not None else point.center()
 
 
 class IsolateWorker(QThread):
@@ -98,9 +119,10 @@ class IsolateWorker(QThread):
     outlined = pyqtSignal(int, object)
     failed = pyqtSignal(str)
 
-    def __init__(self, model_path, device, pixel_size):
+    def __init__(self, segmenter_class, model_path, device, pixel_size):
         super(IsolateWorker, self).__init__()
 
+        self.segmenter_class = segmenter_class
         self.model_path = model_path
         self.device = device
         self.pixel_size = pixel_size
@@ -119,7 +141,7 @@ class IsolateWorker(QThread):
         network = None
         try:
             network = ritmutils.load_is_model(self.model_path, self.device, cpu_dist_maps=False)
-            segmenter = IsolateSegmenter(network, self.device, self.pixel_size)
+            segmenter = self.segmenter_class(network, self.device, self.pixel_size)
             self.loaded.emit()
 
             while not self.cancelled:
@@ -147,6 +169,13 @@ class IsolateClicker(Tool):
 
     # the sessions belong to the maps, and are shared by the two viewers
     sessions = weakref.WeakKeyDictionary()
+
+    # what the tools derived from this one do in their own way
+    TAG = "ISOLATE"
+    TITLE = "Isolate Clicker"
+    POINTS_FILE = "isolate_points.json"
+    session_class = IsolateSession
+    segmenter_class = IsolateSegmenter
 
     def __init__(self, viewerplus):
         super(IsolateClicker, self).__init__(viewerplus)
@@ -189,16 +218,28 @@ class IsolateClicker(Tool):
         if image is None:
             return None
 
-        session = IsolateClicker.sessions.get(image)
+        session = self.sessions.get(image)
         if session is None:
-            session = IsolateSession()
-            session.points = self.loadPoints()
-            IsolateClicker.sessions[image] = session
+            session = self.session_class()
+            self.sessions[image] = session
+            self.loadSession(session)
 
         return session
 
+    def loadSession(self, session):
+        """
+        What was written of the session of a map, if anything.
+        """
+        session.points = self.loadPoints()
+
+    def sessionData(self, session):
+        """
+        What to write of a session; nothing, if there is nothing to keep.
+        """
+        return [point.toList() for point in session.points]
+
     def pointsFile(self):
-        return os.path.join(self.viewerplus.taglab_dir, "autosave", "isolate_points.json")
+        return os.path.join(self.viewerplus.taglab_dir, "autosave", self.POINTS_FILE)
 
     def pointsKey(self):
         """
@@ -249,8 +290,9 @@ class IsolateClicker(Tool):
         try:
             data = self.readPointsFile()
             data.pop(key, None)
-            if session.points:
-                data[key] = [point.toList() for point in session.points]
+            values = self.sessionData(session)
+            if values:
+                data[key] = values
 
             filename = self.pointsFile()
             os.makedirs(os.path.dirname(filename), exist_ok=True)
@@ -258,7 +300,7 @@ class IsolateClicker(Tool):
                 json.dump(data, f)
             os.replace(filename + ".tmp", filename)
         except OSError as e:
-            self.log.emit("[TOOL][ISOLATE] The points could not be written: " + str(e))
+            self.log.emit("[TOOL][" + self.TAG + "] The points could not be written: " + str(e))
 
     # ------------------------------------------------------------------ being switched on and off
 
@@ -478,7 +520,7 @@ class IsolateClicker(Tool):
         if session is None or not session.points or self.isRunning():
             return
 
-        answer = QMessageBox.question(self.viewerplus, "Isolate Clicker",
+        answer = QMessageBox.question(self.viewerplus, self.TITLE,
                                       "Remove the {:d} points from this map?".format(len(session.points)),
                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
@@ -549,8 +591,9 @@ class IsolateClicker(Tool):
         session = self.session()
         if self.isRunning() or session is None:
             return
-        if not session.points:
-            self.viewerplus.showWarning("Place a point on each coral first")
+        points = self.pointsToRun()
+        if not points:
+            self.viewerplus.showWarning(self.nothingToRun())
             return
 
         model_path = os.path.join(self.viewerplus.taglab_dir, "models", "ritm_corals.pth")
@@ -561,18 +604,24 @@ class IsolateClicker(Tool):
             return
 
         self.cancelDrag()
-        self.log.emit("[TOOL][ISOLATE] Run begins on {:d} points.".format(len(session.points)))
+        self.log.emit("[TOOL][{:s}] Run begins on {:d} points.".format(self.TAG, len(points)))
 
         self.resetRun()
-        self.run_points = list(session.points)
+        self.run_points = points
         self.run_negatives = np.array([point.center() for point in self.run_points] + self.regionCenters())
 
-        self.worker = IsolateWorker(model_path, Device.bestDevice(), self.viewerplus.image.pixelSize())
+        self.worker = IsolateWorker(self.segmenter_class, model_path, Device.bestDevice(), self.viewerplus.image.pixelSize())
         self.worker.loaded.connect(self.workerLoaded)
         self.worker.outlined.connect(self.workerOutlined)
         self.worker.failed.connect(self.workerFailed)
         self.worker.start()
         self.updatePanel()
+
+    def pointsToRun(self):
+        return list(self.session().points)
+
+    def nothingToRun(self):
+        return "Place a point on each coral first"
 
     def regionCenters(self):
         """
@@ -610,7 +659,7 @@ class IsolateClicker(Tool):
         self.next_job += 1
         point = self.run_points[index]
 
-        segmenter = IsolateSegmenter(None, None, self.viewerplus.image.pixelSize())
+        segmenter = self.segmenter_class(None, None, self.viewerplus.image.pixelSize())
         left, top, side = segmenter.cropBox(point)
         piece = self.viewerplus.img_map.copy(left, top, side, side)
         if side > MAX_CROP_PX:
@@ -679,60 +728,92 @@ class IsolateClicker(Tool):
 
     # ------------------------------------------------------------------ from outlines to regions
 
+    def proposals(self, outlines):
+        """
+        The outlines that may become regions, from the results of a run.
+        """
+        return [Proposal(point, isolate, isolate.score if isolate is not None else -1.0) for point, isolate in outlines]
+
+    def runBegun(self):
+        """
+        Called before the regions are made.
+        """
+
+    def prepareRegion(self, blob, proposal):
+        """
+        Called before a region is added to the map.
+        """
+
+    def regionsMade(self, made, outlines):
+        """
+        Called when the regions have been added, before the step to undo is closed. made is a list of
+        (proposal, region). Returns what else the run did, for the session to undo and redo.
+        """
+        return None
+
     def createRegions(self, outlines):
         """
-        Make regions of the outlines, a list of (point, Isolate or None), in one step to undo. The surest come first:
-        the others keep off them, and all of them keep off the regions that were already there.
+        Make regions of the outlines, a list of (point, result), in one step to undo. The surest come first: the
+        others keep off them, and all of them keep off the regions that were already there.
         """
 
         viewer, session = self.viewerplus, self.session()
         existing = list(viewer.annotations.seg_blobs)
         width, height = viewer.img_map.width(), viewer.img_map.height()
 
-        outlines = sorted(outlines, key=lambda o: o[1].score if o[1] is not None else -1.0, reverse=True)
+        self.runBegun()
+        matches = viewer.project.matchSnapshot(viewer.image)
+        last_operation = viewer.undo_data.lastOperation()
 
-        skipped, consumed, created, review = [], [], [], []
+        made, review = [], []
         taken = []    # (mask, bbox) of the regions made so far
 
-        for point, isolate in outlines:
+        for proposal in sorted(self.proposals(outlines), key=lambda p: p.score, reverse=True):
 
-            made = None
-            if isolate is not None and isolate.score >= SKIP_SCORE:
-                made = self.clip(isolate, point, existing, taken, width, height)
-
-            if made is None:
-                skipped.append(point)
+            if proposal.isolate is None or proposal.score < proposal.least:
+                continue
+            clipped = self.clip(proposal.isolate, proposal.anchor, existing, taken, width, height)
+            if clipped is None:
                 continue
 
-            mask, left, top, lost = made
+            mask, left, top, lost = clipped
             blobs = viewer.annotations.blobsFromMask(mask.astype(np.uint8), left, top, 0)
             if not blobs:
-                skipped.append(point)
                 continue
 
             blob = max(blobs, key=lambda b: b.area)
             taken.append((mask, [top, left, mask.shape[1], mask.shape[0]]))
+            self.prepareRegion(blob, proposal)
             viewer.addBlob(blob, selected=False, redraw=False)
-            self.blobInfo.emit(blob, "[TOOL][ISOLATE][BLOB-CREATED]")
-            created.append(blob)
-            consumed.append(point)
+            self.blobInfo.emit(blob, "[TOOL][" + self.TAG + "][BLOB-CREATED]")
+            made.append((proposal, blob))
 
-            score = isolate.score - max(0.0, lost - REVIEW_LOST)
-            if score < REVIEW_SCORE:
+            score = proposal.score - max(0.0, lost - REVIEW_LOST)
+            if proposal.always_review or score < REVIEW_SCORE:
                 review.append((score, blob))
 
-        for point in consumed:
-            session.remove(point)
-        session.skipped = [point for point in skipped if any(point is p for p in session.points)]
+        consumed = []
+        for point, _ in outlines:
+            if any(proposal.point is point for proposal, _ in made):
+                consumed.append(point)
+                session.remove(point)
+        session.skipped = [point for point, _ in outlines if any(point is p for p in session.points)]
         session.done = []
         session.undone = []
 
+        created = [blob for _, blob in made]
         if created:
             viewer.project.updateCorrespondences("ADD", viewer.image, created, None, "")
-            viewer.saveUndo()
-            review.sort(key=lambda r: r[0])
-            session.review = [blob.id for _, blob in review]
-            session.runs.append((viewer.undo_data.lastOperation(), consumed, list(session.review)))
+        extra = self.regionsMade(made, outlines)
+        for change in viewer.project.matchChanges(matches):
+            viewer.undo_data.setMatches(*change)
+        viewer.saveUndo()
+
+        review.sort(key=lambda r: r[0])
+        session.review = [blob.id for _, blob in review]
+        operation = viewer.undo_data.lastOperation()
+        if operation is not last_operation:
+            session.runs.append((operation, consumed, list(session.review), extra))
 
         viewer.resetSelection()
         for _, blob in review:
@@ -741,22 +822,27 @@ class IsolateClicker(Tool):
 
         self.pointsChanged()
 
-        text = "{:d} outlined".format(len(created))
-        if review:
-            text += ", {:d} to review (selected)".format(len(review))
-        if skipped:
-            text += ", {:d} without an outline (in orange)".format(len(skipped))
+        text = self.runSummary(len(created), len(review), len(session.skipped), extra)
         viewer.showWarning(text, 8000)
-        self.log.emit("[TOOL][ISOLATE] Run ends: " + text)
+        self.log.emit("[TOOL][" + self.TAG + "] Run ends: " + text)
 
-    def clip(self, isolate, point, existing, taken, width, height):
+    def runSummary(self, created, review, skipped, extra):
+
+        text = "{:d} outlined".format(created)
+        if review:
+            text += ", {:d} to review (selected)".format(review)
+        if skipped:
+            text += ", {:d} without an outline (in orange)".format(skipped)
+        return text
+
+    def clip(self, isolate, anchor, existing, taken, width, height):
         """
         The part of an outline that is on the map and on no other region, as (mask, left, top, fraction lost), or
         None if too little remains.
         """
 
         mask, left, top = isolate.mask, isolate.left, isolate.top
-        x, y = point.center()
+        x, y = anchor
 
         # to the map
         a, b = max(0, -top), min(mask.shape[0], height - top)
@@ -809,12 +895,13 @@ class IsolateClicker(Tool):
         if session is None:
             return
 
-        for run_operation, consumed, review in session.runs:
+        for run_operation, consumed, review, extra in session.runs:
             if run_operation is operation:
                 for point in consumed:
                     session.remove(point)
                     if undone:
                         session.add(point)
+                session.replayExtra(extra, undone)
                 session.review = [] if undone else list(review)
                 session.done = []
                 session.undone = []

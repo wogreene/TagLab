@@ -531,6 +531,7 @@ class QtImageViewerPlus(QtImageViewer):
     def clear(self):
 
         self.tools.tools["ISOLATE"].imageClosing()
+        self.tools.tools["SEED"].imageClosing()
 
         # clear selection and undo
         self.selected_blobs = []
@@ -1189,12 +1190,12 @@ class QtImageViewerPlus(QtImageViewer):
         if tool in ["FREEHAND", "RULER", "FOURCLICKS", "PLACEANNPOINT", "ASSIGN"] or (tool in ["CUT", "EDITBORDER", "RITM"] and len(self.selected_blobs) > 1):
             self.resetSelection()
 
-        if tool == "RITM" or tool == "SAMINTERACTIVE" or tool == "WATERSHED" or tool == "ISOLATE":
+        if tool == "RITM" or tool == "SAMINTERACTIVE" or tool == "WATERSHED" or tool in ("ISOLATE", "SEED"):
             self.setContextMenuPolicy(Qt.NoContextMenu)
         else:
             self.setContextMenuPolicy(Qt.CustomContextMenu)
 
-        if tool == "SELECTPOINTS" or tool == "SELECTAREA" or tool == "RITM" or tool == "RULER" or tool == "ISOLATE":
+        if tool == "SELECTPOINTS" or tool == "SELECTAREA" or tool == "RITM" or tool == "RULER" or tool in ("ISOLATE", "SEED"):
             QApplication.setOverrideCursor(Qt.CrossCursor)
 
         if tool == "WATERSHED":
@@ -1404,8 +1405,13 @@ class QtImageViewerPlus(QtImageViewer):
 
         mods = event.modifiers()
 
+        # the handles of the outlines being fitted can be dragged without other keys, and out of the map
+        if event.button() == Qt.LeftButton and self.tools.tool == "SEED" and \
+                self.tools.tools["SEED"].grab(scenePos.x(), scenePos.y(), mods):
+            return
+
         if (event.button() == Qt.LeftButton and self.alt_click_negative
-                and self.tools.tool in ("RITM", "SAMINTERACTIVE", "ISOLATE")
+                and self.tools.tool in ("RITM", "SAMINTERACTIVE", "ISOLATE", "SEED")
                 and mods & Qt.ShiftModifier and mods & Qt.AltModifier
                 and not (mods & (Qt.ControlModifier | Qt.MetaModifier))):
             (x, y) = self.clipScenePos(scenePos)
@@ -1419,7 +1425,7 @@ class QtImageViewerPlus(QtImageViewer):
 
             if mods & Qt.ShiftModifier and (self.tools.tool in ["WATERSHED", "FREEHAND", "EDITBORDER", "CUT",\
                 "ASSIGN", "RULER", "FOURCLICKS", "RITM", "MATCH", "PLACEANNPOINT", "SAM", "SAMINTERACTIVE",
-                "ISOLATE"]):
+                "ISOLATE", "SEED"]):
                 self.tools.leftPressed(x, y, mods)
 
             elif mods & Qt.AltModifier and self.tools.tool == "WATERSHED":
@@ -1449,7 +1455,7 @@ class QtImageViewerPlus(QtImageViewer):
 
         if event.button() == Qt.RightButton:
             (x, y) = self.clipScenePos(scenePos)
-            if self.tools.tool in ("RITM", "SAMINTERACTIVE", "WATERSHED", "ISOLATE"):
+            if self.tools.tool in ("RITM", "SAMINTERACTIVE", "WATERSHED", "ISOLATE", "SEED"):
                 self.tools.rightPressed(x, y, mods)
 
             else:
@@ -1463,6 +1469,9 @@ class QtImageViewerPlus(QtImageViewer):
         QGraphicsView.mouseReleaseEvent(self, event)
 
         scenePos = self.mapToScene(event.pos())
+
+        if event.button() == Qt.LeftButton and self.tools.tool == "SEED" and self.tools.tools["SEED"].release():
+            return
 
         if event.button() == Qt.LeftButton:
             self.setDragMode(QGraphicsView.NoDrag)
@@ -1500,6 +1509,9 @@ class QtImageViewerPlus(QtImageViewer):
         self.mouseMoved.emit(scenePos.x(), scenePos.y())
 
         mods = event.modifiers()
+
+        if self.tools.tool == "SEED" and self.tools.tools["SEED"].pull(scenePos.x(), scenePos.y(), mods):
+            return
 
         if self.showCrossair == True:
             self.mouseCoords = scenePos
@@ -1609,15 +1621,21 @@ class QtImageViewerPlus(QtImageViewer):
         """
         Centre the view on a region, with some of the map around it.
         """
+        self.showBox(blob.bbox)
+
+    def showBox(self, bbox):
+        """
+        Centre the view on a box (top, left, width, height), with some of the map around it.
+        """
         SHARE_OF_VIEW = 0.4
 
-        width, height = max(1.0, float(blob.bbox[2])), max(1.0, float(blob.bbox[3]))
+        width, height = max(1.0, float(bbox[2])), max(1.0, float(bbox[3]))
         zoom = SHARE_OF_VIEW * min(self.viewport().width() / width, self.viewport().height() / height)
         self.zoom_factor = min(max(zoom, self.ZOOM_FACTOR_MIN), self.ZOOM_FACTOR_MAX)
 
         self.resetTransform()
         self.scale(self.zoom_factor, self.zoom_factor)
-        self.centerOn(float(blob.bbox[1]) + width / 2.0, float(blob.bbox[0]) + height / 2.0)
+        self.centerOn(float(bbox[1]) + width / 2.0, float(bbox[0]) + height / 2.0)
 
         self.updateScaleBar(self.zoom_factor)
         self.updateAnnotationScale()
@@ -2236,7 +2254,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.tools.tools["SAMINTERACTIVE"].undo_click()
             return
 
-        if self.tools.tool == "ISOLATE" and self.tools.tools["ISOLATE"].undo_click():
+        if self.tools.tool in ("ISOLATE", "SEED") and self.tools.tools[self.tools.tool].undo_click():
             return
         
         if self.tools.tool == "FOURCLICKS" and len(self.tools.pick_points.points) > 0:
@@ -2276,13 +2294,14 @@ class QtImageViewerPlus(QtImageViewer):
         self.project.restorePointClasses([(img, pt, old) for img, pt, old, new in reversed(operation['pointclass'])])
         self.project.restoreGroups([(img, blob, old) for img, blob, old, new in reversed(operation['group'])])
         self.tools.tools["ISOLATE"].operationUndone(operation)
+        self.tools.tools["SEED"].operationUndone(operation)
 
         self.updateVisibility()
         return operation
 
     def redo(self):
 
-        if self.tools.tool == "ISOLATE" and self.tools.tools["ISOLATE"].redo_click():
+        if self.tools.tool in ("ISOLATE", "SEED") and self.tools.tools[self.tools.tool].redo_click():
             return
 
         operation = self.undo_data.redo()
@@ -2309,6 +2328,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.project.restorePointClasses([(img, pt, new) for img, pt, old, new in operation['pointclass']])
         self.project.restoreGroups([(img, blob, new) for img, blob, old, new in operation['group']])
         self.tools.tools["ISOLATE"].operationRedone(operation)
+        self.tools.tools["SEED"].operationRedone(operation)
 
         self.updateVisibility()
         return operation
