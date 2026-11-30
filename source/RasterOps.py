@@ -616,7 +616,7 @@ def write_annotations_as_shapefile(project, image, blobs, georef_filename, outpu
                 if value is not None:
                     dict[key][i] = value
                 else:
-                    dict[key][i] = np.NaN
+                    dict[key][i] = np.nan
 
             else:
                 if value is not None:
