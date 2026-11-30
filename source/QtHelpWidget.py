@@ -97,6 +97,7 @@ class QtHelpWidget(QWidget):
         self.gridlayout3.addWidget(QLabel("Refine Border"), 7,0)
         self.gridlayout3.addWidget(QLabel("Dilate Border"), 8, 0)
         self.gridlayout3.addWidget(QLabel("Erode Border"), 9, 0)
+        self.gridlayout3.addWidget(QLabel("Break Links"), 10, 0)
         self.gridlayout3.addWidget(QLabel("<b>A</b>"), 0, 1)
         self.gridlayout3.addWidget(QLabel("<b>F</b>"), 1, 1)
         self.gridlayout3.addWidget(QLabel("<b>DEL</b>"), 2, 1)
@@ -107,6 +108,7 @@ class QtHelpWidget(QWidget):
         self.gridlayout3.addWidget(QLabel("<b>R</b>"), 7, 1)
         self.gridlayout3.addWidget(QLabel("<b>+</b>"), 8, 1)
         self.gridlayout3.addWidget(QLabel("<b>-</b>"), 9, 1)
+        self.gridlayout3.addWidget(QLabel("<b>L</b>"), 10, 1)
         self.groupbox_labels.setLayout(self.gridlayout3)
 
         self.groupbox_commands = QGroupBox("Commands")

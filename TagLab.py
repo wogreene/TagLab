@@ -105,6 +105,8 @@ from source.Image import Image
 from source.MapClassifier import MapClassifier
 from source.NewDataset import NewDataset
 from source.QtGridWidget import QtGridWidget
+from source.Links import breakLinks, linksOf
+from source.QtBreakLinksDialog import QtBreakLinksDialog
 from source.QtDictionaryWidget import QtDictionaryWidget
 from source.QtRegionAttributesWidget import QtRegionAttributesWidget
 from source.QtShapefileAttributeWidget import QtAttributeWidget
@@ -372,6 +374,7 @@ class TagLab(QMainWindow):
             # the Delete key of a Mac is Backspace elsewhere; with fn it is Del
             self.delete_keys = [Qt.Key_Backspace, Qt.Key_Delete]
             self.deleteAction.setShortcuts([QKeySequence(key) for key in self.delete_keys])
+        self.breakLinksAction   = self.newAction("Break Links...",            "L",   self.breakLinks)
         self.mergeAction        = self.newAction("Merge Overlapping Regions", "M",   self.union)
         self.divideAction       = self.newAction("Divide Regions",            "D",   self.divide)
         self.subtractAction     = self.newAction("Subtract Regions",          "S",   self.subtract)
@@ -1279,6 +1282,7 @@ class TagLab(QMainWindow):
 
         menu.addAction(self.assignAction)
         menu.addAction(self.deleteAction)
+        menu.addAction(self.breakLinksAction)
 
         menu.addSeparator()
 
@@ -1654,6 +1658,7 @@ class TagLab(QMainWindow):
         self.regionmenu.addSeparator()
         self.regionmenu.addAction(self.assignAction)
         self.regionmenu.addAction(self.deleteAction)
+        self.regionmenu.addAction(self.breakLinksAction)
         self.regionmenu.addSeparator()
         self.regionmenu.addAction(self.mergeAction)
         self.regionmenu.addAction(self.divideAction)
@@ -3541,6 +3546,38 @@ class TagLab(QMainWindow):
             tools.tools[tools.tool].reviewNext()
         else:
             self.activeviewer.showWarning("No regions to review")
+
+    @pyqtSlot()
+    def breakLinks(self):
+        """
+        Break the links of the selected regions, which are those that make them share a class with others.
+        """
+        view = self.activeviewer
+        if view is None or view.image is None or self.project is None:
+            return
+
+        blobs = list(view.selected_blobs)
+        if not blobs:
+            view.showWarning("Select the regions whose links are to be broken")
+            return
+
+        links = linksOf(self.project, view.image, blobs)
+        if not links:
+            view.showWarning("Not linked with other regions")
+            return
+
+        if len(links) > 1:
+            dialog = QtBreakLinksDialog(self, [blob.id for blob in blobs], links)
+            if dialog.exec_() != QDialog.Accepted:
+                return
+            links = dialog.chosen()
+            if not links:
+                return
+
+        breakLinks(view, blobs, links)
+        self.data_panel.rebuild()
+        logfile.info("[OP-BREAKLINKS] " + "; ".join(link.text() for link in links))
+        view.showWarning("Links broken (Ctrl+Z to undo)", 4000)
 
     @pyqtSlot()
     def matchTool(self):

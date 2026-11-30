@@ -711,6 +711,10 @@ class Project(QObject):
 
     def updateBlob(self, img, old_blob, new_blob, notify=True):
 
+        # it is the same colony: without its genet a change of class would not reach the regions linked to it
+        if new_blob.genet is None:
+            new_blob.genet = old_blob.genet
+
         # update image annotations
         img.annotations.updateBlob(old_blob, new_blob)
 
@@ -732,6 +736,14 @@ class Project(QObject):
         img.annotations.setBlobClass(blob, class_name)
 
         linked = self.updateCorrespondences("CLASS_CHANGED", img, [blob], None, class_name)
+
+        # the pieces of a colony, which the matches do not tell about if there are none
+        for piece in img.annotations.blobsByGroup(blob.group):
+            if piece is not blob and piece.class_name != class_name:
+                linked.append((img, piece, piece.class_name, class_name))
+                img.annotations.setBlobClass(piece, class_name)
+                self.blobClassChanged.emit(img, linked[-1][2], piece)
+                self.blobClassChangedByGenet.emit(img, linked[-1][2], piece)
 
         if notify:
             self.blobClassChanged.emit(img, old_class_name, blob)
