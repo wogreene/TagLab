@@ -810,6 +810,9 @@ class TagLab(QMainWindow):
         # autosave timer
         self.timer = QTimer(self)
 
+        # the last annotation that changed class, until it is shown
+        self.changed_info = None
+
         # whether this session wrote the autosave of a project that has never been saved (and so has to remove it)
         self.untitled_autosave_owned = False
 
@@ -3567,7 +3570,17 @@ class TagLab(QMainWindow):
 
     @pyqtSlot(Image, str, object)
     def updatePanelInfoAfterClassChange(self, img, class_name, blob_or_point):
-        if img == self.activeviewer.image:
+        # many may change class at once: only the last one is shown, when they all have
+        if self.changed_info is None:
+            QTimer.singleShot(0, self.showChangedInfo)
+        self.changed_info = (img, blob_or_point)
+
+    def showChangedInfo(self):
+
+        img, blob_or_point = self.changed_info
+        self.changed_info = None
+        if self.activeviewer is not None and img == self.activeviewer.image and \
+                (blob_or_point in img.annotations.seg_blobs or blob_or_point in img.annotations.annpoints):
             self.updatePanelInfo(blob_or_point)
         else:
             self.resetPanelInfo()

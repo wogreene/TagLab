@@ -329,9 +329,9 @@ class QtTablePanel(QWidget):
 
         if img == self.active_image:  # if the signal arrives from another image that is not connected to this panel it is ignored
 
-            for i, row in self.data.iterrows():
-                if row["Id"] == newblob.id and row["Type"] == 'R':
-                    self.data.loc[i, 'Class'] = newblob.class_name
+            # going through the rows one by one would take seconds when many regions change class at once
+            rows = (self.data['Id'] == newblob.id) & (self.data['Type'] == 'R')
+            self.data.loc[rows, 'Class'] = newblob.class_name
 
             self.data_table.update()
 
@@ -340,9 +340,8 @@ class QtTablePanel(QWidget):
 
         if img == self.active_image:  # if the signal arrives from another image that is not connected to this panel it is ignored
 
-            for i, row in self.data.iterrows():
-                if row["Id"] == newpoint.id and row["Type"] == 'P':
-                    self.data.loc[i, 'Class'] = newpoint.class_name
+            rows = (self.data['Id'] == newpoint.id) & (self.data['Type'] == 'P')
+            self.data.loc[rows, 'Class'] = newpoint.class_name
 
             self.data_table.update()
 
