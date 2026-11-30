@@ -1390,7 +1390,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.addToSelectedList(blob, redraw=False)
         self.scene.invalidate()
 
-        key = "fn+Delete" if platform.system() == "Darwin" else "Del"
+        key = "Delete" if platform.system() == "Darwin" else "Del"
         if len(blobs) == 1:
             text = "Small region: %.1f cm\u00b2 (min %.1f cm\u00b2). Selected: %s removes it" % (
                 total, self.min_region_cm2, key)

@@ -365,6 +365,11 @@ class TagLab(QMainWindow):
 
         self.assignAction       = self.newAction("Assign Class to Region",    "A",   self.assignOperation)
         self.deleteAction       = self.newAction("Delete Region",             "Del", self.deleteSelectedBlobs)
+        self.delete_keys = [Qt.Key_Delete]
+        if platform.system() == "Darwin":
+            # the Delete key of a Mac is Backspace elsewhere; with fn it is Del
+            self.delete_keys = [Qt.Key_Backspace, Qt.Key_Delete]
+            self.deleteAction.setShortcuts([QKeySequence(key) for key in self.delete_keys])
         self.mergeAction        = self.newAction("Merge Overlapping Regions", "M",   self.union)
         self.divideAction       = self.newAction("Divide Regions",            "D",   self.divide)
         self.subtractAction     = self.newAction("Subtract Regions",          "S",   self.subtract)
@@ -2297,7 +2302,7 @@ class TagLab(QMainWindow):
         elif event.key() == Qt.Key_A:
             self.assignOperation()
 
-        elif event.key() == Qt.Key_Delete:
+        elif event.key() in self.delete_keys:
             self.deleteSelectedBlobs()
 
         elif event.key() == Qt.Key_X:

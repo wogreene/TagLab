@@ -1310,7 +1310,7 @@ class QtAlignmentToolWidget(QWidget):
         :param: event the key press event
         """
         # Keyboard handling
-        if event.key() == Qt.Key_Delete:
+        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
             # Delete hovering marker
             if self.hoveringMarker is not None:
                 i = self.hoveringMarker
