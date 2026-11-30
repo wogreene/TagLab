@@ -2461,8 +2461,8 @@ class TagLab(QMainWindow):
             self.isolateClicker()
 
         elif event.key() == Qt.Key_V and not (modifiers & Qt.ControlModifier):
-            # NEXT REGION TO REVIEW (ISOLATE CLICKER)
-            self.reviewNext()
+            # NEXT REGION TO REVIEW (ISOLATE CLICKER, SEED FROM TIMEPOINT)
+            self.reviewNext(backwards=bool(modifiers & Qt.ShiftModifier))
 
         elif event.key() == Qt.Key_T and not (modifiers & Qt.ControlModifier):
             # ACTIVATE "SEED FROM TIMEPOINT" TOOL
@@ -3485,22 +3485,32 @@ class TagLab(QMainWindow):
         """
         self.setTool("SEED")
 
-    def reviewNext(self):
+    def reviewNext(self, backwards=False):
         """
-        Show the next region to review of the tools that outline many at once.
+        Show the next region to review, or the one before, of the tools that outline many at once.
         """
         if self.activeviewer is None or self.activeviewer.image is None:
             return
 
         tools = self.activeviewer.tools
-        order = ["ISOLATE", "SEED"]
-        if tools.tool == "SEED":
-            order.reverse()
-        for key in order:
-            if tools.tools[key].regionsToReview():
-                tools.tools[key].reviewNext()
+        # the review that is under way, then that of the tool in use
+        keys = sorted(["ISOLATE", "SEED"],
+                      key=lambda key: (not tools.tools[key].reviewing(), key != tools.tool))
+        for key in keys:
+            reviewer = tools.tools[key]
+            if backwards:
+                if reviewer.reviewBack():
+                    return
+            elif reviewer.canReview():
+                reviewer.reviewNext()
                 return
-        self.activeviewer.showWarning("No regions to review")
+
+        if backwards:
+            self.activeviewer.showWarning("There is none before")
+        elif tools.tool in ("ISOLATE", "SEED"):
+            tools.tools[tools.tool].reviewNext()
+        else:
+            self.activeviewer.showWarning("No regions to review")
 
     @pyqtSlot()
     def matchTool(self):

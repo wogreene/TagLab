@@ -26,12 +26,13 @@ import pandas as pd
 
 from PyQt5.QtCore import Qt, QPointF, QSettings, QThread, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QPainterPath, QPen, QPolygonF
-from PyQt5.QtWidgets import QDialog, QGraphicsRectItem
+from PyQt5.QtWidgets import QDialog, QGraphicsRectItem, QMessageBox
 
 from source import AutoFit
 from source.FreeTransform import FreeTransform
 from source.IsolateSegmenter import IsolatePoint
 from source.QtImportTimepointDialog import QtImportTimepointDialog
+from source.ReviewQueue import Progress, inSight, stored
 from source.RegionTransfer import find_table, link_orientation, pixel_matrix
 from source.SeedSegmenter import SeedPoint, SeedResult, SeedSegmenter, poleAndAxis
 from source.tools.IsolateClicker import IsolateClicker, IsolateSession, Proposal, SKIP_SCORE
@@ -43,7 +44,11 @@ REVIEW_BELOW = 0.65
 # what became of the old outlines
 PENDING, DONE, DEAD, EXCLUDED, COVERED = "pending", "done", "dead", "excluded", "covered"
 
-COLORS = {PENDING: QColor(0, 230, 255), DEAD: QColor(255, 60, 60), COVERED: QColor(170, 170, 170)}
+# the dead ones that have been looked at are shown darker
+CHECKED = "checked"
+
+COLORS = {PENDING: QColor(0, 230, 255), DEAD: QColor(255, 60, 60), CHECKED: QColor(140, 30, 30),
+          COVERED: QColor(170, 170, 170)}
 
 # the outlines shown are simplified to this (pixels of the map)
 SIMPLIFY = 1.0
@@ -95,6 +100,11 @@ class SeedSession(IsolateSession):
         self.transform = None      # FreeTransform
         self.fitting = True        # the handles are shown
         self.link = True
+        self.dead = Progress()     # the review of the dead colonies
+        self.others = {}           # what was made of the outlines of other timepoints, as it is kept: {id: data}
+
+    def deadOutlines(self):
+        return [outline for outline in self.outlines if self.statusOf(outline) == DEAD]
 
     def matrix(self):
         return self.transform.matrix() @ self.start
@@ -219,21 +229,45 @@ class SeedTimepoint(IsolateClicker):
     def useTimepoint(self, source, link):
 
         session = self.session()
+        self.keepReview()
+        kept = stored(self.viewerplus.image, self.TAG).get("sources", {}).get(source.id)
+        if kept is not None and not self.wantsToContinue(source, kept):
+            kept = None
+
         session.link = link
         session.source_id = source.id
         session.status = {}
+        session.dead = Progress()
         session.points = []
         session.skipped = []
         session.done = []
         session.undone = []
         session.runs = []
-        session.review = []
         session.fitting = True
         related = self.loadOutlines(session, source)
+        if kept is not None:
+            self.readKept(session, kept)
 
+        self.keepReview()
         self.pointsChanged()
-        if not related:
+        if not related and kept is None:
             self.viewerplus.showWarning("The two maps share no coordinate system: fit the outlines by hand", 6000)
+
+    def wantsToContinue(self, source, kept):
+        """
+        The outlines of this timepoint were used on this map before: go on from there, or begin again?
+        """
+        dead = sum(1 for status in kept.get("status", {}).values() if status == DEAD)
+        box = QMessageBox(self.viewerplus)
+        box.setWindowTitle(self.TITLE)
+        box.setText("The outlines of {:s} have been run on this map before.".format(source.name))
+        box.setInformativeText("{:d} seemed dead. Beginning again forgets which, and outlines them as if for the first "
+                               "time.".format(dead))
+        go_on = box.addButton("Continue", QMessageBox.AcceptRole)
+        box.addButton("Begin again", QMessageBox.DestructiveRole)
+        box.setDefaultButton(go_on)
+        box.exec_()
+        return box.clickedButton() is go_on
 
     def loadOutlines(self, session, source):
         """
@@ -266,10 +300,18 @@ class SeedTimepoint(IsolateClicker):
 
     def loadSession(self, session):
 
+        kept = stored(self.viewerplus.image, self.TAG)
+        session.review.readDict(kept)
+        session.others = {k: v for k, v in kept.get("sources", {}).items() if isinstance(v, dict)}
+
         key = self.pointsKey()
         data = self.readPointsFile().get(key) if key is not None else None
         if not isinstance(data, dict):
-            return
+            # what is kept with the map: on another computer it is all there is
+            data = session.others.get(kept.get("source"))
+            if data is None:
+                return
+            data = dict(data, source=kept["source"])
 
         try:
             source = self.viewerplus.project.getImageFromId(data["source"])
@@ -280,15 +322,84 @@ class SeedTimepoint(IsolateClicker):
             corners = np.array(data["corners"], dtype=np.float64)
             if corners.shape == (4, 2):
                 session.transform.accept(corners)
-            # what was made of them is in the map, or was never saved: the regions tell
-            session.status = {int(i): status for i, status in data.get("status", {}).items() if status == EXCLUDED}
             session.points = [IsolatePoint(*values) for values in data.get("points", [])]
             session.fitting = bool(data.get("fitting", True))
             session.link = bool(data.get("link", True))
+            # what was made of them is kept, and saved, with the regions that were made
+            left_out = {int(i): status for i, status in data.get("status", {}).items() if status == EXCLUDED}
+            if source.id in session.others:
+                self.readStatus(session, session.others[source.id])
+            else:
+                self.readOldStatus(session, data)
+            session.status.update(left_out)
+            self.loadSkipped(session, kept)
         except (KeyError, TypeError, ValueError):
             session.source_id = None
             session.transform = None
             session.outlines = []
+
+    def reviewData(self, session):
+
+        sources = dict(session.others)
+        if session.source_id is not None and session.transform is not None:
+            status = {str(i): s for i, s in session.status.items() if s not in (PENDING, COVERED)}
+            if status:
+                sources[session.source_id] = {"status": status, "dead": session.dead.toDict(), "link": session.link,
+                                              "corners": session.transform.corners.tolist(),
+                                              "fitting": session.fitting}
+            else:
+                sources.pop(session.source_id, None)
+        session.others = sources
+
+        data = super(SeedTimepoint, self).reviewData(session)
+        if data is None and not sources:
+            return None
+        data = data if data is not None else {}
+        data["source"] = session.source_id
+        data["sources"] = sources
+        return data
+
+    def readStatus(self, session, kept):
+
+        session.status = {int(i): status for i, status in kept.get("status", {}).items()}
+        session.dead.readDict(kept.get("dead", {}))
+
+    def readKept(self, session, kept):
+        """
+        Go on from what is kept of the outlines of a timepoint.
+        """
+        try:
+            self.readStatus(session, kept)
+            corners = np.array(kept["corners"], dtype=np.float64)
+            if corners.shape == (4, 2):
+                session.transform.accept(corners)
+            session.fitting = bool(kept.get("fitting", False))
+        except (KeyError, TypeError, ValueError):
+            pass
+
+    def readOldStatus(self, session, data):
+        """
+        What was made of the outlines by versions that did not keep it with the map. It was written even if the
+        project was not saved: it is believed where the matches say the same.
+        """
+        ended = self.endedIds()
+        for i, status in data.get("status", {}).items():
+            if status in (DEAD, DONE) and int(i) in ended:
+                # those outlined, whose region is gone, were removed by the user
+                session.status[int(i)] = status
+
+    def endedIds(self):
+        """
+        The ids of the old regions that are recorded as having no region on this map.
+        """
+        source = self.sourceImage()
+        table = find_table(self.viewerplus.project, source, self.viewerplus.image)
+        if table is None or table.data.empty:
+            return set()
+        old, new = ("Blob1", "Blob2") if table.source is source else ("Blob2", "Blob1")
+        data = table.data
+        rows = data[(data[old] >= 0) & (data[new] < 0) & data["Action"].isin(["dead", "born"])]
+        return set(int(i) for i in rows[old])
 
     # ------------------------------------------------------------------ where the outlines are
 
@@ -381,16 +492,19 @@ class SeedTimepoint(IsolateClicker):
         for status, color in COLORS.items():
             path = QPainterPath()
             for outline in session.outlines:
-                if session.statusOf(outline) != status:
+                shown = session.statusOf(outline)
+                if shown == DEAD and outline.id in session.dead.checked:
+                    shown = CHECKED
+                if shown != status:
                     continue
                 contour, holes, _ = self.placedOutlines()[outline.id]
                 for points in [contour] + holes:
                     polygon = QPolygonF([QPointF(x, y) for x, y in points])
                     path.addPolygon(polygon)
                     path.closeSubpath()
-            pen = QPen(color, 1 if status == COVERED else 2)
+            pen = QPen(color, 1 if status in (COVERED, CHECKED) else 2)
             pen.setCosmetic(True)
-            if status == DEAD:
+            if status in (DEAD, CHECKED):
                 pen.setStyle(Qt.DashLine)
             item = scene.addPath(path, pen, QBrush(Qt.NoBrush))
             item.setZValue(4)
@@ -636,6 +750,7 @@ class SeedTimepoint(IsolateClicker):
             session.done.append(("exclude", [(outline.id, session.statusOf(outline))]))
             session.undone = []
             session.status[outline.id] = EXCLUDED
+            self.keepReview()
             self.pointsChanged()
 
     def applyClicks(self, what, points):
@@ -646,6 +761,7 @@ class SeedTimepoint(IsolateClicker):
         session = self.session()
         for blob_id, status in points:
             session.status[blob_id] = EXCLUDED if what == "exclude" else status
+        self.keepReview()
         self.pointsChanged()
 
     def undo_click(self):
@@ -720,16 +836,21 @@ class SeedTimepoint(IsolateClicker):
         text += "</p>"
 
         actions = [("Run", self.apply)]
-        review, dead = self.regionsToReview(), counts.get(DEAD, 0)
-        if review or dead:
-            text += "<p>"
-            if review:
-                text += "<b>{:d} to review</b>, the least certain first (V: next, from any tool)<br/>".format(len(review))
-                actions.append(("Review next", self.reviewNext))
-            if dead:
-                text += "<b>{:d} likely dead</b>, in red. If one is alive, SHIFT + drag across it and Run".format(dead)
-                actions.append(("Next dead", self.nextDead))
-            text += "</p>"
+        review = self.reviewText(actions)
+        if review:
+            text += "<p>{:s}</p>".format(review)
+        dead = session.deadOutlines()
+        if dead:
+            left = len(session.dead.left(dead))
+            text += "<p><b>{:d} likely dead</b>, in red".format(len(dead))
+            if left < len(dead):
+                text += ": {:d} to look at, the darker ones have been".format(left)
+            text += "<br/>If one is alive, SHIFT + drag across it and Run</p>"
+            begun = session.dead.current is not None
+            actions.append(("Next dead" if begun and left else "Look at the dead" + ("" if left else " again"),
+                            self.nextDead if left else self.deadAgain))
+            if begun:
+                actions.append(("Previous dead", self.lastDead))
 
         if session.fitting:
             text += "<p>Fit the outlines with the handles, or try the automatic fit.</p>"
@@ -981,25 +1102,82 @@ class SeedTimepoint(IsolateClicker):
 
     # ------------------------------------------------------------------ the dead
 
-    def nextDead(self):
-        """
-        Show the next colony that seems dead.
-        """
-        session = self.session()
-        dead = [outline for outline in session.outlines if session.statusOf(outline) == DEAD]
-        if not dead:
-            return
-
-        ids = [outline.id for outline in dead]
-        last = getattr(session, "last_dead", None)
-        index = ids.index(last) + 1 if last in ids else 0
-        outline = dead[index % len(dead)]
-        session.last_dead = outline.id
+    def deadBox(self, outline):
 
         contour = self.placedOutlines()[outline.id][0]
         left, top = contour.min(axis=0)
         right, bottom = contour.max(axis=0)
-        self.viewerplus.showBox((top, left, right - left, bottom - top))
+        return (top, left, right - left, bottom - top)
+
+    def deadInSight(self, outline):
+        return inSight(self.viewerplus, self.deadBox(outline))
+
+    def nextDead(self):
+        """
+        Show the next colony that seems dead. If the view has left the one being looked at, it comes back to it.
+        """
+        session = self.session()
+        outline = session.dead.advance(session.deadOutlines(), self.deadInSight)
+        self.keepReview()
+        if outline is None:
+            self.viewerplus.showWarning("All those that seem dead have been looked at")
+        else:
+            self.viewerplus.showBox(self.deadBox(outline))
+        self.drawMarkers()
+        self.updatePanel()
+
+    def lastDead(self):
+        """
+        Back to the one looked at before. Returns False if there is none.
+        """
+        session = self.session()
+        outline = session.dead.back(session.deadOutlines())
+        if outline is None:
+            return False
+        self.keepReview()
+        self.viewerplus.showBox(self.deadBox(outline))
+        self.drawMarkers()
+        self.updatePanel()
+        return True
+
+    def deadAgain(self):
+
+        self.session().dead.restart()
+        self.nextDead()
+
+    def lookingAtDead(self):
+        """
+        Whether the view is on a dead colony being looked at.
+        """
+        session = self.session()
+        if not self.active or not self.hasOutlines():
+            return False
+        current = next((o for o in session.deadOutlines() if o.id == session.dead.current), None)
+        return current is not None and self.deadInSight(current)
+
+    def deadLeft(self):
+        session = self.session()
+        return len(session.dead.left(session.deadOutlines())) if self.active and self.hasOutlines() else 0
+
+    def canReview(self):
+        return super(SeedTimepoint, self).canReview() or self.deadLeft() > 0
+
+    def reviewing(self):
+        return super(SeedTimepoint, self).reviewing() or self.lookingAtDead()
+
+    def reviewNext(self):
+        """
+        The regions first, then the dead, unless one of these is being looked at.
+        """
+        if self.deadLeft() and (self.lookingAtDead() or not self.regionsToReview()):
+            self.nextDead()
+        else:
+            super(SeedTimepoint, self).reviewNext()
+
+    def reviewBack(self):
+        if self.lookingAtDead():
+            return self.lastDead()
+        return super(SeedTimepoint, self).reviewBack()
 
 
 def insideIsolate(isolate, point):

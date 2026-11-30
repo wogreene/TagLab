@@ -36,6 +36,7 @@ from source import Device
 from source.IsolateSegmenter import IsolatePoint, IsolateSegmenter, MAX_CROP_PX, componentAt
 from source.genutils import qimageToNumpyArray
 from source.Mask import checkIntersection, paintMask
+from source.ReviewQueue import ReviewQueue, inSight, store, stored
 from source.tools.Tool import Tool
 
 # The score of an outline is an estimate of its overlap (IoU) with the one that would be drawn by hand. On 900 corals,
@@ -75,7 +76,7 @@ class IsolateSession(object):
         self.undone = []     # what undo took back, for redo: ("add" or "remove", list of points)
         self.done = []       # what can be undone, in order
         self.runs = []       # (undo operation, points it consumed, regions to review, what else it did)
-        self.review = []     # ids of the regions to review, the worst first
+        self.review = ReviewQueue()      # the regions to review, the worst of each run first
 
     def add(self, point):
         self.points.append(point)
@@ -231,6 +232,33 @@ class IsolateClicker(Tool):
         What was written of the session of a map, if anything.
         """
         session.points = self.loadPoints()
+        data = stored(self.viewerplus.image, self.TAG)
+        session.review.readDict(data)
+        self.loadSkipped(session, data)
+
+    def keepReview(self):
+        """
+        Keep what is left to review with the map.
+        """
+        session = self.session()
+        if session is not None:
+            store(self.viewerplus.image, self.TAG, self.reviewData(session))
+
+    def reviewData(self, session):
+        """
+        What to keep of the review of a map; nothing, if there is nothing to review.
+        """
+        if not session.review.places and not session.skipped:
+            return None
+        data = session.review.toDict()
+        # the points in orange
+        data["skipped"] = [point.toList() for point in session.skipped]
+        return data
+
+    def loadSkipped(self, session, data):
+
+        skipped = data.get("skipped", [])
+        session.skipped = [point for point in session.points if point.toList() in skipped]
 
     def sessionData(self, session):
         """
@@ -413,10 +441,9 @@ class IsolateClicker(Tool):
         if n > 0:
             actions.append(("Run", self.apply))
             actions.append(("Clear points", self.clearPoints))
-        review = self.regionsToReview()
+        review = self.reviewText(actions)
         if review:
-            text += "<p><b>{:d} to review</b>, the least certain first (V: next, from any tool)</p>".format(len(review))
-            actions.append(("Review next", self.reviewNext))
+            text += "<p>{:s}</p>".format(review)
 
         started = n > 0 or len(review) > 0
         if started:
@@ -810,10 +837,13 @@ class IsolateClicker(Tool):
         viewer.saveUndo()
 
         review.sort(key=lambda r: r[0])
-        session.review = [blob.id for _, blob in review]
+        # what is left of the runs before comes first
+        session.review.dropChecked()
+        session.review.add([blob for _, blob in review])
         operation = viewer.undo_data.lastOperation()
         if operation is not last_operation:
-            session.runs.append((operation, consumed, list(session.review), extra))
+            session.runs.append((operation, consumed, [blob for _, blob in review], extra))
+        self.keepReview()
 
         viewer.resetSelection()
         for _, blob in review:
@@ -902,9 +932,13 @@ class IsolateClicker(Tool):
                     if undone:
                         session.add(point)
                 session.replayExtra(extra, undone)
-                session.review = [] if undone else list(review)
+                if undone:
+                    session.review.remove([blob.id for blob in review])
+                else:
+                    session.review.add(review)
                 session.done = []
                 session.undone = []
+                self.keepReview()
                 self.pointsChanged()
                 return
 
@@ -912,26 +946,94 @@ class IsolateClicker(Tool):
 
     def regionsToReview(self):
 
+        """
+        The regions that have not been reviewed.
+        """
         session = self.session()
-        if session is None or not session.review:
+        return session.review.left(self.regionsOfReview()) if session is not None else []
+
+    def regionsOfReview(self):
+        """
+        All of them, reviewed or not.
+        """
+        session = self.session()
+        if session is None or not session.review.places:
             return []
-        present = {blob.id: blob for blob in self.viewerplus.annotations.seg_blobs}
-        return [present[id] for id in session.review if id in present]
+        return session.review.present(self.viewerplus.annotations.seg_blobs)
+
+    def inSight(self, item):
+        return inSight(self.viewerplus, item.bbox)
+
+    def reviewing(self):
+        """
+        Whether the view is on the region being reviewed.
+        """
+        session = self.session()
+        if session is None:
+            return False
+        current = session.review.currentOf(self.regionsOfReview())
+        return current is not None and self.inSight(current)
+
+    def canReview(self):
+        return len(self.regionsToReview()) > 0
 
     def reviewNext(self):
         """
-        Show the next region to review, alone in the selection.
+        Show the next region to review, alone in the selection. If the view has left the one being reviewed, it
+        comes back to it.
         """
-        regions = self.regionsToReview()
-        if not regions:
+        session = self.session()
+        regions = self.regionsOfReview()
+        if session is None or not regions:
             self.viewerplus.showWarning("No regions to review")
             return
 
+        blob = session.review.advance(regions, self.inSight)
+        self.keepReview()
+        if blob is None:
+            self.viewerplus.showWarning("All of them have been reviewed (SHIFT + V goes back)")
+            self.updatePanel()
+            return
+        self.showReviewed(blob)
+
+    def reviewBack(self):
+        """
+        Back to the region reviewed before. Returns False if there is none.
+        """
         session = self.session()
-        blob = regions[0]
-        session.review = [b.id for b in regions[1:]]
+        blob = session.review.back(self.regionsOfReview()) if session is not None else None
+        if blob is None:
+            return False
+        self.keepReview()
+        self.showReviewed(blob)
+        return True
+
+    def reviewAgain(self):
+
+        self.session().review.restart()
+        self.reviewNext()
+
+    def showReviewed(self, blob):
 
         self.viewerplus.resetSelection()
         self.viewerplus.addToSelectedList(blob)
         self.viewerplus.showRegion(blob)
         self.updatePanel()
+
+    def reviewText(self, actions):
+        """
+        What the panel says of the review. Its buttons are added to the others.
+        """
+        regions, left = self.regionsOfReview(), self.regionsToReview()
+        if not regions:
+            return ""
+        if not left:
+            actions.append(("Review again", self.reviewAgain))
+            return "All the {:d} uncertain ones have been reviewed".format(len(regions))
+
+        begun = len(left) < len(regions) or self.session().review.current is not None
+        actions.append(("Continue review" if begun else "Review", self.reviewNext))
+        if begun:
+            actions.append(("Previous", self.reviewBack))
+        return "<b>{:d} to review</b>{:s}, the least certain first (V: next, SHIFT + V: back, from any tool)".format(
+            len(left), " of {:d}".format(len(regions)) if len(left) < len(regions) else "")
