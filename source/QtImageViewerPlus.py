@@ -1634,14 +1634,23 @@ class QtImageViewerPlus(QtImageViewer):
         """
         self.showBox(blob.bbox)
 
-    def showBox(self, bbox, share=0.4, least_zoom=0.0):
+    def zoomForBox(self, bbox, share=0.4, least_zoom=0.0, most_zoom=None):
+        """
+        The zoom at which a box (top, left, width, height) takes the given share of the view, within limits.
+        """
+        width, height = max(1.0, float(bbox[2])), max(1.0, float(bbox[3]))
+        zoom = max(least_zoom, share * min(self.viewport().width() / width, self.viewport().height() / height))
+        if most_zoom is not None:
+            zoom = min(zoom, most_zoom)
+        return min(max(zoom, self.ZOOM_FACTOR_MIN), self.ZOOM_FACTOR_MAX)
+
+    def showBox(self, bbox, share=0.4, least_zoom=0.0, most_zoom=None):
         """
         Centre the view on a box (top, left, width, height), which takes the given share of it, with some of the map
         around it.
         """
         width, height = max(1.0, float(bbox[2])), max(1.0, float(bbox[3]))
-        zoom = max(least_zoom, share * min(self.viewport().width() / width, self.viewport().height() / height))
-        self.zoom_factor = min(max(zoom, self.ZOOM_FACTOR_MIN), self.ZOOM_FACTOR_MAX)
+        self.zoom_factor = self.zoomForBox(bbox, share, least_zoom, most_zoom)
 
         self.resetTransform()
         self.scale(self.zoom_factor, self.zoom_factor)

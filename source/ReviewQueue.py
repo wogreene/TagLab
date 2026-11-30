@@ -29,8 +29,11 @@ METADATA_KEY = "taglab_review"
 # what is reviewed
 ALL, OUTLINES, CLASSES, DEAD = "all", "outlines", "classes", "dead"
 
-# what is shown smaller than this share of the view is not being looked at
-LEAST_SHARE = 0.1
+# small corals are not shown larger than this
+MOST_ZOOM = 2.0
+
+# the view is off something when it is zoomed out more than this from where the review put it
+LEAST_ZOOM_SHARE = 0.25
 
 
 def stored(image, tool):
@@ -68,7 +71,7 @@ def inSight(viewer, bbox):
     box = QRectF(float(bbox[1]), float(bbox[0]), max(1.0, float(bbox[2])), max(1.0, float(bbox[3])))
     if view.isEmpty() or not view.intersects(box):
         return False
-    return max(box.width() / view.width(), box.height() / view.height()) >= LEAST_SHARE
+    return viewer.zoom_factor >= LEAST_ZOOM_SHARE * viewer.zoomForBox(bbox, most_zoom=MOST_ZOOM)
 
 
 def placeOf(blob):

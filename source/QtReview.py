@@ -30,7 +30,7 @@ from source.ClassCodes import class_code
 from source.Image import Image
 from source.Links import family
 from source.QtSweep import QtSweepPanel
-from source.ReviewQueue import ALL, CLASSES, DEAD, OUTLINES, inSight, isAt, placeOf
+from source.ReviewQueue import ALL, CLASSES, DEAD, MOST_ZOOM, OUTLINES, inSight, isAt, placeOf
 
 
 SHOWN = ((ALL, "Everything"), (OUTLINES, "Uncertain outlines"), (CLASSES, "Uncertain classes"), (DEAD, "Likely dead"))
@@ -354,7 +354,7 @@ class ReviewController(QObject):
         viewer.resetSelection()
         if isinstance(item, Blob):
             viewer.addToSelectedList(item)
-        viewer.showBox(self.source.box(item))
+        viewer.showBox(self.source.box(item), most_zoom=MOST_ZOOM)
         self.updatePanel()
 
     def choose(self, name):
