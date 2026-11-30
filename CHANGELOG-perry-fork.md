@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-Seventy-nine commits made while annotating coral reef photomosaics at the Perry Institute for
+Eighty-four commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 79 besides merges, those for this document and for version numbers included |
-| **Diff** | +14406 / −989 across 74 files against `aea51ca`, this document aside |
+| **Commits** | 84 besides merges, those for this document and for version numbers included |
+| **Diff** | +15210 / −1052 across 83 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` and `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -41,7 +41,7 @@ Each entry is labelled:
 | Clicks tool work area sized to hardware | ADOPT | `a40c4b9` |
 | CPU-path limits for machines without CUDA | ADOPT | `1174ab6` |
 | Whole-map point sampling excluding nodata | ADOPT | `99af0da` |
-| Randomly placed, randomly angled working area | DISCUSS | `0cd7cd0` |
+| Randomly placed, randomly angled working area | DISCUSS | `0cd7cd0`, `10a8047` |
 | Merging separated regions produced a broken one | ADOPT | `d49bd16` |
 | Grouping pieces of one colony | DISCUSS | `d9e15c4` |
 | Data panel formatted by position, not by name | ADOPT | `5fd62a2` |
@@ -65,6 +65,8 @@ Each entry is labelled:
 | Georeferenced label map with a working area threw | ADOPT | `6ae94b4` (merge) |
 | Shapefile export called a renamed function | ADOPT | `4188869` |
 | Coraline did not configure with CMake 4 | ADOPT | `c47e6c2` |
+| Exports with attributes failed with NumPy 2 | ADOPT | `bf0454d` |
+| Reef Archive export failed without a working area | ADOPT | `10a8047` |
 | Autosave ended the program, and was never read back | ADOPT | `9300fbc` |
 | Keyboard shortcuts crashed without a map | ADOPT | `7cb0c90` |
 | Grid cells at the edges could not be marked | ADOPT | `807ee09` |
@@ -85,7 +87,8 @@ Each entry is labelled:
 | Regions copied from another timepoint | DISCUSS | `4f29345` |
 | Isolate Clicker | DISCUSS | `4c2944b` |
 | Seed from Timepoint | DISCUSS | `461747e` |
-| Reviews that resume | DISCUSS | `8e00a1c` |
+| Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462` |
+| Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
 | Guided sweep, and what has been looked at | DISCUSS | `14b5cc5` |
 | Statistics report as a PDF | DISCUSS | `cb70294`, `1a86d54`, `24c1d35` |
@@ -120,6 +123,17 @@ one.
 
 **Upstream:** Export Regions As Shapefile calls `rasterops.write_shapefile`, now
 `write_annotations_as_shapefile`, and raises an `AttributeError`.
+
+### Exports with attributes fail with NumPy 2 — ADOPT (`bf0454d`)
+
+**Upstream:** `np.NaN`, gone from NumPy 2.0, is used for attributes a region has no value for, in the
+shapefile and the data table exports.
+
+### The Reef Archive and point exports fail without a working area — ADOPT (`10a8047`)
+
+**Upstream:** `exportDataForReefArchive` takes the corners of a working area there may not be, and passes
+the `Annotation` where its regions are needed. The working area is also written as EPSG:4326 whatever
+the map is in. `exportAnnPointsForCoralNet` has the first of these too. Parts of a larger commit.
 
 ### Coraline does not configure with CMake 4 — ADOPT (`c47e6c2`)
 
@@ -432,13 +446,17 @@ a group, matched as a split, and are put up for review.
 > were gone were called dead. Fitted on one reef and tried on another it caught 90% and 24% of the dead,
 > and called 17% and 5% of the survivors dead. Fragments were tested on only 23 broken-up colonies.
 
-### Reviews that resume — DISCUSS (`8e00a1c`)
+### Reviews that resume, with any tool — DISCUSS (`8e00a1c`, `a9c6462`)
 
 What the tools above put up for review, and how far the review has got, is kept in the metadata of the
 map, so it is saved and recovered with the regions it is about. `V` shows the next from any tool,
 `Shift+V` the one before. A region counts as reviewed once the review moves on from it; if the view has
 gone elsewhere, `V` comes back to it first. A new run adds to an unfinished review, and undoing one
 takes away its own regions only. Entries carry a position as well as an id, because ids are recycled.
+
+The second commit takes the review out of the tools, of which one can be in use at a time: it has a
+button and a panel of its own, and draws from all of them. Outlines can so be edited as they are
+reviewed. It waits for an edit to be confirmed, and the pieces a region is broken into come next.
 
 ---
 
@@ -517,10 +535,10 @@ exactly rather than by the enclosing box: `workingAreaContains` rotates the poin
 own frame, and the region and point filters use it.
 
 > **One boundary worth knowing.** Operations that must cut a rectangle out of a raster —
-> classification, label map and CoralNet export — use the enclosing box and so cover slightly more
-> than the rotated area. The counts of the data table export, of the genets and of the report are exact;
-> the end of this document lists what is not. Making the raster crops rotation-aware is separate work we
-> have not done.
+> classification, the label map as an image and the CoralNet tiles — use the enclosing box and so cover
+> slightly more than the rotated area. What is counted or exported is decided exactly. This was not so
+> before `10a8047`: the shapefile, Reef Archive, CoralNet, DXF and SVG exports, the clipped DEM, the
+> histogram, the selection, the sampling and the background region used the area before it is turned.
 
 ---
 
@@ -581,6 +599,16 @@ Undo and redo cover the class of regions and points however it is changed, links
 grouping. Renaming a class keeps the history in step, and undo does not bring back a class that was
 deleted. The preview of new and edited regions is also the same in all the clicks tools, a faint tint
 in place of a dense pattern.
+
+### Breaking the links that share a class — DISCUSS (`ee644cd`)
+
+Linked regions share a class, which is wanted until they are linked wrongly: two regions matched with
+the same one of another map cannot be told apart, and ungrouping does nothing about it. `L` breaks the
+links of the selected regions, group or matches, asking which if there are several; the rows left are
+put right (a split of two becomes a plain match) and it is one step to undo.
+
+Also in this commit: a group shares its class where there are no matches, and a region edited with the
+clicks tool no longer loses its genet, which had cut it off until the genets were next worked out.
 
 ### Regions copied from another timepoint — DISCUSS (`4f29345`)
 
@@ -1046,9 +1074,6 @@ leftovers. It also drops the `distutils` import, which is gone in Python 3.12.
 - **The Qt paint limit still exists** for the dataset export's tile preview, which is skipped with a
   message past 32767 px. Everything else on that path is free of it.
 - **Rotated working areas are exact for counts, approximate for raster crops**, as described above.
-  Some places do not know of the angle yet and use the rectangle before it is turned: the shapefile, Reef
-  Archive and clipped DEM exports, the histogram, and making a background region. They can leave out
-  regions that are inside and include ones that are not.
 - **Upstream was merged once**, at 2026.11.4, so our history holds two merge commits. Two of the fixes
   above are inside the first (`6ae94b4`) and cannot be cherry-picked on their own.
 
@@ -1058,7 +1083,8 @@ leftovers. It also drops the `distutils` import, which is gone in Python 3.12.
 
 Each commit is self-contained with its reasoning and measurements in the message, so individual
 changes can mostly be cherry-picked without taking the rest. The tools that share code have to be taken
-in order: `69fe4d8`, `cfe093e`, `4c2944b`, `461747e`, `8e00a1c`, `65e4fb3`.
+in order: `69fe4d8`, `cfe093e`, `4c2944b`, `461747e`, `8e00a1c`, `65e4fb3`,
+`ee644cd`, `a9c6462`.
 
 ```bash
 git remote add perry https://github.com/wogreene/TagLab.git
