@@ -1,15 +1,20 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-Thirty-one commits made while annotating coral reef photomosaics at the Perry Institute for
-Marine Science. Most are fixes and limit removals that are not specific to our workflow; a few are
-ours alone. This document sorts them so you can tell which is which.
+Seventy-nine commits made while annotating coral reef photomosaics at the Perry Institute for
+Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
+new tools; a few are ours alone. This document sorts them so you can tell which is which.
+
+It covers version **2026.11.30**. The work up to 18 August 2026 comes first in the table below, what
+was done since 5 November after it; the sections are by subject.
 
 | | |
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
-| **Commits** | 31, plus this document (nothing of upstream `main` is missing from this fork) |
-| **Diff** | +3769 / −567 across 31 files |
-| **New dependencies** | none — `requirements.txt` and `install.py` untouched |
+| **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
+| **Commits** | 79 besides merges, those for this document and for version numbers included |
+| **Diff** | +14406 / −989 across 74 files against `aea51ca`, this document aside |
+| **New dependencies** | none — `install.py` and `dependencies.md` untouched |
+| **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
 
 Each entry is labelled:
@@ -55,8 +60,74 @@ Each entry is labelled:
 | DEM drawn as coloured shaded relief | DISCUSS | `a09704b` |
 | Console warnings cleared | ADOPT | `79f6ce2`, `b9d3a76` |
 | Manual corrected on export size | ADOPT | `e7c3703` |
+| **Since 5 November** | | |
+| TagLab would not start without `ultralytics` | ADOPT | `6ae94b4` (merge) |
+| Georeferenced label map with a working area threw | ADOPT | `6ae94b4` (merge) |
+| Shapefile export called a renamed function | ADOPT | `4188869` |
+| Coraline did not configure with CMake 4 | ADOPT | `c47e6c2` |
+| Autosave ended the program, and was never read back | ADOPT | `9300fbc` |
+| Keyboard shortcuts crashed without a map | ADOPT | `7cb0c90` |
+| Grid cells at the edges could not be marked | ADOPT | `807ee09` |
+| Second viewer stuck on Pan in split screen | ADOPT | `87e8477` |
+| Grid reappeared with its checkbox off | ADOPT | `6efa534` |
+| Maps of a closed project stayed in memory | ADOPT | `e5edfc3` |
+| Changing many classes froze the window | ADOPT | `9c9762c` |
+| Labelling could not be undone | ADOPT | `d8c8249` |
+| AI tools on the GPU of Apple Silicon Macs | ADOPT | `69fe4d8` |
+| Window and tools fit a laptop screen | ADOPT | `3fd8922`, `48b5ae3` |
+| Panel margins, scrollbars and tooltips | DISCUSS | `acbda7c`, `33fd44b`, `c04fb48` |
+| Negative clicks on a Mac trackpad | ADOPT | `10b47c7`, `48b5ae3` |
+| Delete key of a Mac | ADOPT | `c967959` |
+| Help window | ADOPT | `07b8dc4`, `744e8f4` |
+| Point marks and id labels follow the zoom | DISCUSS | `ddadf33` to `bebbbde` |
+| Clicks tool can break a region into several | DISCUSS | `cfe093e` |
+| Small new regions flagged | DISCUSS | `3c0f5c3`, `f81983f` |
+| Regions copied from another timepoint | DISCUSS | `4f29345` |
+| Isolate Clicker | DISCUSS | `4c2944b` |
+| Seed from Timepoint | DISCUSS | `461747e` |
+| Reviews that resume | DISCUSS | `8e00a1c` |
+| Identify Corals | DISCUSS | `65e4fb3` |
+| Guided sweep, and what has been looked at | DISCUSS | `14b5cc5` |
+| Statistics report as a PDF | DISCUSS | `cb70294`, `1a86d54`, `24c1d35` |
+| Four-letter coral codes in the labels panel | DISCUSS | `7ac985c` |
+| Caribbean dictionary | FORK ONLY | `a963053` |
+| **Distribution** | | |
 | Forced-update lockout disabled | FORK ONLY | `fed07dc` |
 | `update.py` rewritten | FORK ONLY | `a1a567e`, `dca9556` |
+
+---
+
+## Found while merging upstream 2026.11.4
+
+These concern upstream `main` as it is at `aea51ca`, and are small.
+
+### TagLab does not start unless `ultralytics` is installed — ADOPT (`6ae94b4`)
+
+**Upstream:** `TagLab.py` imports `models.trainYolo11` at the top, which imports `ultralytics`. That is
+in neither `install.py` nor `dependencies.md`, so a machine that has never trained a YOLO model cannot
+open TagLab at all.
+
+It is imported where it is used, and training says what is missing.
+
+### A georeferenced label map with a working area throws — ADOPT (`6ae94b4`)
+
+**Upstream:** `createPolygonFromWorkingArea` was changed to take a filename (`2304ae0`), while
+`saveGeorefLabelMap` still passes it a transform, which `rio.open` rejects. The caller now passes the
+filename it already has. Exercised both ways: 600×600 without a working area, cropped to 300×260 with
+one.
+
+### The shapefile export calls a function that was renamed — ADOPT (`4188869`)
+
+**Upstream:** Export Regions As Shapefile calls `rasterops.write_shapefile`, now
+`write_annotations_as_shapefile`, and raises an `AttributeError`.
+
+### Coraline does not configure with CMake 4 — ADOPT (`c47e6c2`)
+
+**Upstream:** `cmake_minimum_required(VERSION 3.1)`. CMake 4 dropped compatibility below 3.5, so
+`install.py` aborts. Raised to 3.10.
+
+Where the merge conflicted, our side was kept: the update lockout, and two hunks of the rewritten
+dataset export. Your YOLO format is taken up there.
 
 ---
 
@@ -273,6 +344,140 @@ This commit also fixes the free-memory query on macOS, which does not define `SC
 was raising, being swallowed, and reporting memory as unknown — silently disabling the
 reduced-resolution offer on exactly the machines that need it most.
 
+On Apple Silicon this is overtaken by the next entry; it still applies to machines with no GPU.
+
+### The AI tools use the GPU of Apple Silicon Macs — ADOPT (`69fe4d8`)
+
+**Upstream:** every tool asks for CUDA and otherwise runs on the CPU.
+
+The torch that `install.py` installs on a Mac already supports the GPU. `source/Device.py` picks the
+device for all the AI tools and the automatic classifier (NVIDIA, Apple, then CPU), gives the memory
+back when a tool is left, and words the failures. A setting turns it off.
+
+| M4 Pro, 24 GB | CPU | GPU |
+|---|---|---|
+| Clicks, first click, 1.5 MPixel | 3.5 s | 0.4 s |
+| Clicks, first click, 6 MPixel | 13 s | 2.2 s |
+| SAM with clicks, preparing an area | 9.4 s | 3.0 s |
+| SAM, all instances | 31 s | 15.6 s |
+| Classifier, one 513 px window | 8.3 s | 1.5 s |
+
+What those GPUs lack is worked around: 64-bit floats (map clicks are float64, as are the points of
+automatic SAM) and adaptive pooling to sizes that do not divide the input (4-clicks). The clicks tool
+runs the image and its mirror one after the other and SAM uses smaller batches, to keep memory down.
+Also fixed, on every platform: the clicks tool kept the undo states of every segmentation since it was
+started. Training is not covered and still runs on the CPU.
+
+### The clicks tool can break a region into several — DISCUSS (`cfe093e`)
+
+**Upstream:** editing a region with positive/negative clicks keeps only the part that overlaps it most,
+and loses its note, attributes and group.
+
+The parts it falls into are all kept, each a region with the class, note, attributes and group of the
+original, except stray fragments and parts with a negative point on them. Matches with other maps pass
+to the parts, and undo brings them back. An edit that comes to nothing no longer hides the region.
+
+### Negative clicks on a Mac trackpad — ADOPT (`10b47c7`, `48b5ae3`)
+
+macOS often reports a quick two-finger click as a left click, so Shift + right click, the negative
+point, fails. Shift + Option + left click does the same; on by default on macOS only, with a checkbox
+in the settings everywhere.
+
+### Small new regions are flagged — DISCUSS (`3c0f5c3`, `f81983f`)
+
+When the regions made by one operation total less than a threshold (15 cm² by default) they are
+selected, so one Delete removes them, and a short warning gives the total. It is the total that counts:
+fragments of one coral that are each small but reach it together are left alone. Nothing is deleted by
+itself. It can be turned off; the default suits our protocol rather than everybody's.
+
+### Isolate Clicker: many corals at once — DISCUSS (`4c2944b`)
+
+Place a point on each coral, or drag a line across it to also tell its size, then run: all are outlined
+with the network of the clicks tool, in a thread. That network zooms in on its result from the second
+click on, which is why two clicks work so much better than one; here each coral is tried in windows of
+several sizes and segmented again zoomed in, and the result the others agree with is kept. A linear
+score, fitted on corals outlined by hand, tells which to put up for review and which are not worth
+making; those keep their point, in orange.
+
+| 900 corals of six plots, each plot scored by a fit on the others | IoU ≥ 0.7 | IoU ≥ 0.5 |
+|---|---|---|
+| The best single window | 61% | |
+| Choosing among windows | 68% | 79% |
+| With a line across the coral | 77% | 91% |
+| A seventh plot, never used | 78% | 82% |
+| A plot of branching *Acropora* | 38% | 50% |
+
+> **Not for branching corals**, as the last row says. The best window there is for each coral would
+> give about 82%, so what is left is mostly the network's and not the choice's.
+
+About 0.4 s a coral on an M4 Pro. Outlines keep off each other and off the regions already there. A run
+is one step to undo, which brings the points back; the points are written to disk as they are placed.
+
+### Seed from Timepoint: the same corals on a later map — DISCUSS (`461747e`)
+
+The outlines of another timepoint are shown over the map and fitted to it as with a free transform
+(scale, stretch, distort, move, rotate), or automatically. Running outlines each colony again from its
+old outline, with its class, its id where free, and a match to the old region.
+
+The automatic fit compares the relief of the two DEMs: matching the images does not work, since a reef
+changes too much between surveys. Of three pairs of surveys two were fitted, one of them 250 px off to
+within about 10 px in 3 s; the third it declined, and needs fitting by hand.
+
+How the network takes to a colony says how likely it is to be alive. Those that seem dead get no
+outline, stay on the map in red and are recorded as dead. Pieces of a colony that has broken up become
+a group, matched as a split, and are put up for review.
+
+> **Dead is a flag to check, not a verdict.** On the pair where it worked best, scored partly on data it
+> was fitted on, 80% of survivors were outlined again (median IoU 0.94) and 87% of the colonies that
+> were gone were called dead. Fitted on one reef and tried on another it caught 90% and 24% of the dead,
+> and called 17% and 5% of the survivors dead. Fragments were tested on only 23 broken-up colonies.
+
+### Reviews that resume — DISCUSS (`8e00a1c`)
+
+What the tools above put up for review, and how far the review has got, is kept in the metadata of the
+map, so it is saved and recovered with the regions it is about. `V` shows the next from any tool,
+`Shift+V` the one before. A region counts as reviewed once the review moves on from it; if the view has
+gone elsewhere, `V` comes back to it first. A new run adds to an unfinished review, and undoing one
+takes away its own regions only. Entries carry a position as well as an id, because ids are recycled.
+
+---
+
+## Classification
+
+### Identify Corals: a class for regions already outlined — DISCUSS (`65e4fb3`)
+
+The automatic classifier makes outlines of its own. This gives a class to those there are, and leaves
+the uncertain ones alone.
+
+A DINOv2 network (ViT-B with registers; its Apache-licensed weights, read by our own code, nothing to
+install) describes the whole outline and up to three details of it at a fixed scale. Small classifiers
+on top give a probability to each of 23 Caribbean species, trained on about 15,000 outlines of nine
+sites, the same colony at several dates counting once. The colours of each map are stretched first.
+Below a threshold a region is left without a class; species of a genus that cannot be told apart get
+the genus. It can also learn from the regions of the map that have a class, never from its own answers.
+
+| Sites held out one at a time | Given a class | Of those, right |
+|---|---|---|
+| Never seen, at the default threshold | 58% | 95.6% |
+| After learning from 50 to 150 regions of the map | 73% | 95.6% |
+| Never seen, every region given its likeliest class (sites averaged) | 100% | 82.6% |
+
+> **The average hides the rare species.** Classes with few examples are mostly left to the user, but
+> when one is given a class it is usually that of a common lookalike (*Millepora alcicornis* as
+> *A. cervicornis*, *Agaricia fragilis* as *A. agaricites*). The *Orbicella* of some surveys of one
+> site, labelled under another convention, were trained on and scored at genus.
+
+Those left are reviewed one by one, with the likeliest classes as buttons, and the guesses are shown in
+AI Suggestions. Matched and grouped regions share one class. A run is one step to undo. A map of 1,187
+regions takes about 50 s on an M4 Pro. The classes are ours: elsewhere it needs training on local data,
+and `models/coral_identifier.pth` (183 MB) is not in the repository.
+
+### Changing the class of many regions froze the window — ADOPT (`9c9762c`)
+
+**Upstream:** `QtTablePanel` goes through every row with `iterrows` each time a region changes class.
+For 629 of 1,187 regions that took 17 s, and the information panel was rebuilt each time too. The row is
+looked up and the panel shows the last change only: about 1 s.
+
 ---
 
 ## Sampling and working area
@@ -313,8 +518,24 @@ own frame, and the region and point filters use it.
 
 > **One boundary worth knowing.** Operations that must cut a rectangle out of a raster —
 > classification, label map and CoralNet export — use the enclosing box and so cover slightly more
-> than the rotated area. Region and point counts, which the reported numbers rest on, are exact.
-> Making the raster crops rotation-aware is separate work we have not done.
+> than the rotated area. The counts of the data table export, of the genets and of the report are exact;
+> the end of this document lists what is not. Making the raster crops rotation-aware is separate work we
+> have not done.
+
+---
+
+## Covering a map
+
+### A guided sweep, and what has been looked at — DISCUSS (`14b5cc5`)
+
+The working area (rotated or not) or the whole map is divided into cells, gone through one by one, back
+and forth, while any tool is in use. `Tab` marks the cell done and moves on, `Shift+Tab` goes back.
+Cells can be flagged to return to at the end; those without imagery are left out. `Tab` marks nothing
+when the view is not on the cell, and is left alone in text fields. Progress is in the metadata of the
+map, and the map preview shows it.
+
+Apart from that, what has been in view, standing still, at a given zoom or more counts as looked at; the
+rest can be shaded and visited. That is written outside the project, since looking does not change it.
 
 ---
 
@@ -350,6 +571,23 @@ and a region with a hole keeps it: the two halves of a holed square merge to are
 mask 3200, one inner contour.
 
 This one is worth taking regardless of anything else here.
+
+### Labelling can be undone — ADOPT (`d8c8249`)
+
+**Upstream:** double-clicking a label saves no undo step, regions linked on other maps record their new
+class as the old one, and Ctrl+Z does nothing else while the 4-clicks tool is active.
+
+Undo and redo cover the class of regions and points however it is changed, links included, and
+grouping. Renaming a class keeps the history in step, and undo does not bring back a class that was
+deleted. The preview of new and edited regions is also the same in all the clicks tools, a faint tint
+in place of a dense pattern.
+
+### Regions copied from another timepoint — DISCUSS (`4f29345`)
+
+File > Import > Regions From Another Timepoint copies regions as they are, offset by the
+georeferencing of the maps, or where there is none between maps of equal size and resolution. Ids are
+kept where free, group keys are remapped so they cannot join unrelated groups, and it is one step to
+undo. Optionally the copies are matched to the originals.
 
 ### Grouping pieces of one colony — DISCUSS (`d9e15c4`)
 
@@ -394,6 +632,8 @@ put to the user, restricted to the classes actually present, and cancelling chan
 
 Also in this commit: the genet CSV was written without `newline=''`, putting a blank line after
 every row on Windows.
+
+A later commit, `cb54218`, keeps "nan" out of the Group column for new regions.
 
 ---
 
@@ -452,6 +692,39 @@ it.
 
 Also stops handing back a pixmap with a live `QPainter` still attached to it, which the old drawing
 code did on every repaint.
+
+### The window and tools fit a laptop screen — ADOPT (`3fd8922`, `48b5ae3`)
+
+**Upstream:** the right-hand panels have a 500 px minimum and the header about 1300 px of them, so the
+window cannot be made narrower than 1902 px and overflows a 1512 px display, with panels that cannot be
+resized. The minimums are lower, and the tool icons are sized from the density and height of the screen.
+
+### Margins, scrollbars and tooltips — DISCUSS (`acbda7c`, `33fd44b`, `c04fb48`)
+
+The native macOS scrollbar is an overlay that covered the end of the last column of the labels table;
+all scrollbars now share one look and take room of their own. Tooltips have an explicit style: on
+Windows they came out white on a light ground. Our first version of the scrollbars could crash at quit,
+in 2 of 8 tries: `c04fb48` is needed with it, and none of 16 failed after.
+
+### Point marks and id labels follow the zoom — DISCUSS (`ddadf33` to `bebbbde`)
+
+**Upstream:** both are drawn in scene units. On a 40000 px map zoomed to fit, a point mark is a quarter
+of a screen pixel; zoomed in it is half the window.
+
+They now ramp with the logarithm of the zoom: a mark from 6 px zoomed out to 34 px zoomed in. Ids are
+drawn in screen pixels, shown only once the marks are large enough, with a buffer behind the glyphs,
+which takes their contrast over bright sand to 4.6:1 or better. The zoom, the visibility of the class
+and the ids toggle go through one predicate; they used to overrule each other. Eight commits, best taken
+together. 5000 points cost 19 ms for a zoom step and nothing for a pan.
+
+### Four-letter coral codes — DISCUSS (`7ac985c`)
+
+Display only: ACER for *Acropora_cervicornis* in the labels panel, the full name in the tooltip, and
+the full name where codes clash. Names in projects and dictionaries are unchanged.
+
+### The Help window — ADOPT (`07b8dc4`, `744e8f4`)
+
+It lists the keys there are, and takes the size its rows need: a fixed height clipped their text.
 
 ---
 
@@ -598,6 +871,21 @@ and the nodata the copy declares now come from the file being transformed.
 
 ---
 
+## Reporting
+
+### A statistics report as a PDF — DISCUSS (`cb70294`, `1a86d54`, `24c1d35`)
+
+Export > Export Statistics Report: what the orthomosaic and the DEM are, rugosity, point counts with
+Wilson intervals, and regions by class. The plot area is counted from the pixels that carry data; on the
+test scene 11.61 m² of a 20 m² raster. Where a working area is set everything is measured inside it,
+rotation included. Rugosity is checked on planes at 30°, 45° and 60°, to seven figures. It uses
+matplotlib, already a dependency.
+
+> **Rugosity is read off the height field**, one surface per location, so it sits below figures derived
+> from a mesh and is not comparable with them. The page says so.
+
+---
+
 ## Workflow and correctness
 
 ### Labelling a list of points from the keyboard — ADOPT (`5f2f776`)
@@ -641,6 +929,49 @@ rather than `openProject`, so both entry points are covered by one check, and it
 `resetAll()` so cancelling leaves the project untouched. Importing annotations is deliberately left
 alone — it merges rather than replaces, so there is nothing to lose.
 
+### Autosave ended the program, and nothing read it back — ADOPT (`9300fbc`)
+
+**Upstream:** `autosave` raises in the slot of its timer for a project that was never saved, which ends
+the program. The settings dialog reads the wrong key at startup and writes 0 back, so the setting is
+never remembered. Nothing ever opens an autosave.
+
+A project that was never saved autosaves too, and a failure is logged. Opening a project with a newer
+autosave, or starting after losing an unsaved one, offers to recover it. Project files are written
+beside and moved into place, so that a failed write leaves the old one whole. The autosave is written
+only when there are unsaved changes and removed when there are none.
+
+### The maps of a closed project stayed in memory — ADOPT (`e5edfc3`)
+
+Opening another project kept the decoded maps of the one before until TagLab was closed. They are now
+released, once the viewers have let go of them; those of the open project are all kept, so switching
+timepoints stays quick.
+
+### Keyboard shortcuts crashed without a map — ADOPT (`7cb0c90`)
+
+**Upstream:** the buttons of the tools are disabled while no map is open, but not their keys: 9 (ruler)
+asks a map that is not there for its pixel size. Select All and Invert Selection crashed too.
+
+### Grid cells at the edges could not be marked — ADOPT (`807ee09`)
+
+**Upstream:** `Grid` checks rows and columns counting from 1 where they count from 0, so the top row and
+left column cannot be marked, and a click just past the bottom or the right edge raises. The U key has
+no check at all.
+
+### Split screen: the second viewer stuck on Pan — ADOPT (`87e8477`)
+
+**Upstream:** a hidden viewer ignores `setTool`, so a tool chosen before split screen is turned on never
+reaches the second viewer, and clicks on it do nothing.
+
+### The grid reappeared with its checkbox off — ADOPT (`6efa534`)
+
+Giving a viewer an image always showed the grid, and only some callers hid it again. The viewer now
+remembers.
+
+### The Delete key of a Mac — ADOPT (`c967959`)
+
+It is Backspace to Qt, so deleting regions took fn+Delete. Both work, on macOS; text fields are left
+alone.
+
 ### Console warnings, one of which was a real defect — ADOPT (`79f6ce2`, `b9d3a76`)
 
 `undrawAnnPoint` called `scene.removeItem` on all four of a point's graphics items with no check, so
@@ -679,6 +1010,10 @@ This is a display default, hence flagged.
 `checkNewVersion()` is gated behind `CHECK_FOR_UPDATES`, off by default, so an upstream release
 cannot block this build and startup does not wait on a network request.
 
+### The Caribbean dictionary — FORK ONLY (`a963053`)
+
+`dictionaries/carribean_corals.json`, the 61 classes and colours we use.
+
 ### `update.py` points at this fork and never deletes — FORK ONLY (`a1a567e`, `dca9556`)
 
 It now updates from our repository, which is what users of this build should receive.
@@ -698,29 +1033,37 @@ leftovers. It also drops the `distutils` import, which is gone in Python 3.12.
 - **No automated test suite.** Verification was scripted end-to-end runs driving the real
   application — startup, load, DEM, export, sampling, tools, save state — plus measurements against
   synthetic geometry of known area. These are not committed as tests; they were built per change.
-- **One platform.** Everything was exercised on Windows 11 with a CUDA GPU. The macOS and CPU-only
-  paths were reasoned about and their timings measured on CPU here, but not run on Mac hardware.
-- **The interface changes were measured, not looked at.** Column widths were read back from the
+- **Not every platform each time.** The work up to August was exercised on Windows 11 with a CUDA GPU.
+  That since 9 November was tested on an Apple Silicon Mac; the scripted runs were not repeated on
+  Windows, and nothing has been tested on Linux.
+- **Training does not use the GPU of a Mac.** Only running the networks does.
+- **The new tools are measured on our reefs**, in the Caribbean, mostly at 0.5 mm a pixel. The thresholds
+  of the Isolate Clicker, of Seed from Timepoint and of Identify Corals are fitted on them.
+- **The interface changes of August were measured, not looked at.** Column widths were read back from the
   header, and the icons were checked by rendering the cells and finding where the ink landed. That
   catches a mis-sized or off-centre element but not one that is merely ugly, and the display it was
   measured on renders text at 34 px, so the proportions are worth a glance on an ordinary one.
 - **The Qt paint limit still exists** for the dataset export's tile preview, which is skipped with a
   message past 32767 px. Everything else on that path is free of it.
 - **Rotated working areas are exact for counts, approximate for raster crops**, as described above.
-- **The upstream georeferencing work is our fork point, not a merge.** We branched at `0150d84` and
-  have taken nothing since; there is nothing of ours in your history to untangle.
+  Some places do not know of the angle yet and use the rectangle before it is turned: the shapefile, Reef
+  Archive and clipped DEM exports, the histogram, and making a background region. They can leave out
+  regions that are inside and include ones that are not.
+- **Upstream was merged once**, at 2026.11.4, so our history holds two merge commits. Two of the fixes
+  above are inside the first (`6ae94b4`) and cannot be cherry-picked on their own.
 
 ---
 
 ## Getting the code
 
 Each commit is self-contained with its reasoning and measurements in the message, so individual
-changes can be cherry-picked without taking the rest.
+changes can mostly be cherry-picked without taking the rest. The tools that share code have to be taken
+in order: `69fe4d8`, `cfe093e`, `4c2944b`, `461747e`, `8e00a1c`, `65e4fb3`.
 
 ```bash
 git remote add perry https://github.com/wogreene/TagLab.git
 git fetch perry
-git log --oneline 0150d84..perry/main
+git log --oneline --no-merges aea51ca..perry/main
 git cherry-pick 73bb9f5   # for example, the surface area fix
 ```
 
