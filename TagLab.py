@@ -294,6 +294,7 @@ class TagLab(QMainWindow):
         # self.btnSplitBlob   = self.newButton("split.png",    "Split Blob",            flatbuttonstyle1, self.splitBlob)
 
         self.btnAutoClassification = self.newButton("auto.png", "Fully auto semantic segmentation", flatbuttonstyle, self.selectClassifier)
+        self.btnIdentify           = self.newButton("identify.png", "Identify the corals that are outlined", flatbuttonstyle, self.identifyCorals)
         self.btnSweep              = self.newButton("sweep.png", "Guided sweep: go over the area one cell at a time (TAB: done, next)", flatbuttonstyle, self.toggleSweep)
         self.btnCreateGrid         = self.newButton("grid.png", "Create grid",                flatbuttonstyle, self.createGrid)
         self.btnGrid               = self.newButton("grid-edit.png", "Active/disactive grid operations", flatbuttonstyle, self.toggleGrid)
@@ -344,6 +345,7 @@ class TagLab(QMainWindow):
         layout_tools.addWidget(self.btnRuler)
         layout_tools.addWidget(labelSeparator2) #separator-----------------------------------        
         layout_tools.addWidget(self.btnAutoClassification)
+        layout_tools.addWidget(self.btnIdentify)
         layout_tools.addWidget(labelSeparator3) #separator-----------------------------------
         layout_tools.addWidget(self.btnCreateGrid)
         layout_tools.addWidget(self.btnGrid)
@@ -614,6 +616,7 @@ class TagLab(QMainWindow):
         self.data_panel = QtTablePanel()
         for viewer in (self.viewerplus, self.viewerplus2):
             viewer.tools.tools["SEED"].regionsGrouped.connect(self.data_panel.rebuild)
+            viewer.tools.tools["IDENTIFY"].dictionaryExtended.connect(self.dictionaryExtended)
         self.data_panel.selectionChanged.connect(self.showOnViewer)
         self.data_panel.selectionChanged.connect(self.updatePanelInfoSelected)
 
@@ -1817,6 +1820,7 @@ class TagLab(QMainWindow):
 
         self.labels_widget.doubleClickLabel[str].connect(self.assignClassToSelections)
         self.groupbox_blobpanel.pointClassRequested.connect(self.assignClassToPoint)
+        self.groupbox_blobpanel.regionClassRequested.connect(self.assignClassToRegion)
 
 
     @pyqtSlot()
@@ -2273,7 +2277,7 @@ class TagLab(QMainWindow):
         logfile.info(msg)
 
         # without a map the buttons of the tools are disabled, and so are their keys
-        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0, Qt.Key_I, Qt.Key_T)
+        tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0, Qt.Key_I, Qt.Key_T, Qt.Key_K)
         if event.key() in tool_keys and len(self.project.images) == 0:
             return
 
@@ -2461,12 +2465,16 @@ class TagLab(QMainWindow):
             self.isolateClicker()
 
         elif event.key() == Qt.Key_V and not (modifiers & Qt.ControlModifier):
-            # NEXT REGION TO REVIEW (ISOLATE CLICKER, SEED FROM TIMEPOINT)
+            # NEXT REGION TO REVIEW (ISOLATE CLICKER, SEED FROM TIMEPOINT, IDENTIFY CORALS)
             self.reviewNext(backwards=bool(modifiers & Qt.ShiftModifier))
 
         elif event.key() == Qt.Key_T and not (modifiers & Qt.ControlModifier):
             # ACTIVATE "SEED FROM TIMEPOINT" TOOL
             self.seedTimepoint()
+
+        elif event.key() == Qt.Key_K and not (modifiers & Qt.ControlModifier):
+            # ACTIVATE "IDENTIFY CORALS" TOOL
+            self.identifyCorals()
 
         elif event.key() == Qt.Key_Space:
             if self.activeviewer is None or self.activeviewer.image is None:
@@ -3208,6 +3216,7 @@ class TagLab(QMainWindow):
         self.btnRitm.setChecked(False)
         self.btnIsolate.setChecked(False)
         self.btnSeed.setChecked(False)
+        self.btnIdentify.setChecked(False)
         self.btnSam.setChecked(False)
         self.btnSamInteractive.setChecked(False)
         self.btnCreateGrid.setChecked(False)
@@ -3240,6 +3249,7 @@ class TagLab(QMainWindow):
             "RITM"         : ["Ritm"         , self.btnRitm],
             "ISOLATE"      : ["Isolate Clicker", self.btnIsolate],
             "SEED"         : ["Seed from Timepoint", self.btnSeed],
+            "IDENTIFY"     : ["Identify Corals", self.btnIdentify],
             "SAM"            : ["Sam", self.btnSam],
             "SAMINTERACTIVE" : ["Saminteractive", self.btnSamInteractive]
             # "SAM_NEW"    : ["Sam New", self.btnSam_new],
@@ -3485,23 +3495,37 @@ class TagLab(QMainWindow):
         """
         self.setTool("SEED")
 
+    @pyqtSlot()
+    def identifyCorals(self):
+        """
+        Activate the "Identify Corals" tool: the regions outlined already are given a class.
+        """
+        self.setTool("IDENTIFY")
+
     def reviewNext(self, backwards=False):
         """
-        Show the next region to review, or the one before, of the tools that outline many at once.
+        Show the next region to review, or the one before, of the tools that outline, or classify, many at once.
         """
         if self.activeviewer is None or self.activeviewer.image is None:
             return
 
         tools = self.activeviewer.tools
         # the review that is under way, then that of the tool in use
-        keys = sorted(["ISOLATE", "SEED"],
+        keys = sorted(["ISOLATE", "SEED", "IDENTIFY"],
                       key=lambda key: (not tools.tools[key].reviewing(), key != tools.tool))
         for key in keys:
             reviewer = tools.tools[key]
             if backwards:
                 if reviewer.reviewBack():
+                    if key == "IDENTIFY" and tools.tool != key:
+                        # it is the tool that shows the choices
+                        blob = reviewer.reviewed
+                        self.setTool(key)
+                        reviewer.show(blob)
                     return
             elif reviewer.canReview():
+                if key == "IDENTIFY" and tools.tool != key:
+                    self.setTool(key)
                 reviewer.reviewNext()
                 return
 
@@ -3609,7 +3633,7 @@ class TagLab(QMainWindow):
 
     def updatePanelInfo(self, blob_or_point):
         scale_factor = self.activeviewer.image.pixelSize()
-        self.groupbox_blobpanel.update(blob_or_point, scale_factor)
+        self.groupbox_blobpanel.update(blob_or_point, scale_factor, self.activeviewer.image)
         self.blob_with_info_displayed = blob_or_point
 
     @pyqtSlot()
@@ -3736,6 +3760,15 @@ class TagLab(QMainWindow):
             return
         view.setAnnPointClass(annpoint, class_name)
         view.saveUndo()
+
+    def assignClassToRegion(self, blob, class_name):
+
+        view = self.activeviewer
+        if view is None or view.image is None or blob not in view.annotations.seg_blobs:
+            return
+        view.setBlobClass(blob, class_name)
+        view.saveUndo()
+        view.tools.tools["IDENTIFY"].forgetGiven(blob)
 
     def resolveGroupClass(self, blobs):
         """
@@ -4566,6 +4599,11 @@ class TagLab(QMainWindow):
         self.project.blobClassChangedByGenet.connect(self.viewerplus2.updateBlobClass, type=Qt.UniqueConnection)
         for viewer in (self.viewerplus, self.viewerplus2):
             try:
+                self.project.blobClassChanged.connect(viewer.tools.tools["IDENTIFY"].classChanged, type=Qt.UniqueConnection)
+            except TypeError:
+                pass
+
+            try:
                 self.project.pointClassChanged.connect(viewer.updateAnnPointClass, type=Qt.UniqueConnection)
             except TypeError:
                 pass   # already connected
@@ -4979,6 +5017,14 @@ class TagLab(QMainWindow):
             if self.viewerplus2.image is not None:
                 self.viewerplus2.drawAllBlobs()
 
+    @pyqtSlot()
+    def dictionaryExtended(self):
+        """
+        Classes were added to the dictionary of the project.
+        """
+        self.updatePanels()
+        self.groupbox_blobpanel.updateDictionary(self.project.labels)
+
     @pyqtSlot(str,list,str,list)
     def updateLabelDictionary(self,oldname,oldcolor,newname,newcolor):
 
@@ -5238,7 +5284,7 @@ class TagLab(QMainWindow):
 
         for button in [self.btnMove, self.btnPoint, self.btnAssign, self.btnEditBorder, self.btnCut, self.btnFreehand,
                        self.btnCreateCrack, self.btnWatershed, self.btnBricksSegmentation, self.btnRows, self.btnRuler, self.btnFourClicks,
-                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnCreateGrid, self.btnGrid, self.btnSweep]:
+                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnIdentify, self.btnCreateGrid, self.btnGrid, self.btnSweep]:
             button.setEnabled(len(self.project.images) > 0)
 
         for button in [self.btnSplitScreen, self.btnAutoMatch, self.btnMatch]:

@@ -536,6 +536,7 @@ class QtImageViewerPlus(QtImageViewer):
 
         self.tools.tools["ISOLATE"].imageClosing()
         self.tools.tools["SEED"].imageClosing()
+        self.tools.tools["IDENTIFY"].imageClosing()
         self.sweep.imageClosing()
 
         # clear selection and undo

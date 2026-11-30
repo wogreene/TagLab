@@ -68,6 +68,7 @@ class QtHelpWidget(QWidget):
         self.gridlayout2.addWidget(QLabel("Create Crack"), 9, 0)
         self.gridlayout2.addWidget(QLabel("Ruler"), 10, 0)
         self.gridlayout2.addWidget(QLabel("Automatic Classifier"), 11, 0)
+        self.gridlayout2.addWidget(QLabel("Identify Corals"), 12, 0)
         self.gridlayout2.addWidget(QLabel("<b>1</b>"), 0, 1)
         self.gridlayout2.addWidget(QLabel("<b>2</b>"), 1, 1)
         self.gridlayout2.addWidget(QLabel("<b>3</b>"), 2, 1)
@@ -80,6 +81,7 @@ class QtHelpWidget(QWidget):
         self.gridlayout2.addWidget(QLabel("<b>8</b>"), 9, 1)
         self.gridlayout2.addWidget(QLabel("<b>9</b>"), 10, 1)
         self.gridlayout2.addWidget(QLabel("<b>0</b>"), 11, 1)
+        self.gridlayout2.addWidget(QLabel("<b>K</b>"), 12, 1)
         self.groupbox_tool.setLayout(self.gridlayout2)
 
         self.groupbox_labels = QGroupBox("Labels Operations")

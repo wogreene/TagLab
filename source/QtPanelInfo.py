@@ -7,6 +7,7 @@ from PyQt5.QtGui import QColor, QPixmap, QPainter, QPainterPath, QBrush, QLinear
 import numpy as np
 from source.Blob import Blob
 from source.Point import Point
+from source.tools.IdentifyCorals import Suggestions
 import pandas as pd
 from collections import OrderedDict
 
@@ -182,6 +183,9 @@ class QtPanelInfo(QTabWidget):
     # a suggested class was chosen for an annotation point
     pointClassRequested = pyqtSignal(object, str)
 
+    # the same for a region
+    regionClassRequested = pyqtSignal(object, str)
+
     def __init__(self, region_attributes, labels, parent=None):
         super(QtPanelInfo, self).__init__(parent)
 
@@ -227,7 +231,11 @@ class QtPanelInfo(QTabWidget):
         if index.column() == 0 or index.column() == 1:
             oldindex = self.sugg_table.sortfilter.mapToSource(index)
             self.active_label_name = self.sugg_table.data_table['Class'][oldindex.row()]
-            self.pointClassRequested.emit(self.ann, self.active_label_name)
+            if type(self.ann) == Blob:
+                if self.active_label_name in self.labels:
+                    self.regionClassRequested.emit(self.ann, self.active_label_name)
+            else:
+                self.pointClassRequested.emit(self.ann, self.active_label_name)
 
     def updateRegionAttributes(self, region_attributes):
 
@@ -334,6 +342,13 @@ class QtPanelInfo(QTabWidget):
         self.removeTab(2)
         self.insertTab(2, self.sugg_table, "AI Suggestions")
 
+    def showSuggestions(self, suggestions):
+
+        sugg_table = QtTablePred()
+        sugg_table.setPred(suggestions)
+        sugg_table.pred_table.doubleClicked.connect(self.doubleClickedCell)
+        self.updateMachineSuggestionsInfo(sugg_table)
+
     def assign(self, text, name):
 
         if self.ann is None:
@@ -371,7 +386,7 @@ class QtPanelInfo(QTabWidget):
         self.insertTab(2, QWidget(), "AI Suggestions")
         self.selected_point = None
 
-    def update(self, ann, scale_factor):
+    def update(self, ann, scale_factor, image=None):
         """
 
         """
@@ -394,6 +409,14 @@ class QtPanelInfo(QTabWidget):
                     value = str(value)
 
                 self.fields[field].setText(value)
+
+            # what the "Identify Corals" tool makes of it
+            guesses = Suggestions.of(ann, image)
+            if guesses:
+                names = [name for name, _ in guesses]
+                colors = [str(self.labels[name].fill) if name in self.labels else str([255, 255, 255])
+                          for name in names]
+                self.showSuggestions({"Class": names, "Color": colors, "Conf.": [100.0 * p for _, p in guesses]})
 
         elif type(ann) == Point:
             # It's a point, loop through the fields for points
@@ -438,10 +461,7 @@ class QtPanelInfo(QTabWidget):
                                              "Conf.": list(coralnet_conf.values())}
 
                 if len(self.sorted_coralnet_sugg) != 0:
-                    sugg_table = QtTablePred()
-                    sugg_table.setPred(self.sorted_coralnet_sugg)
-                    sugg_table.pred_table.doubleClicked.connect(self.doubleClickedCell)
-                    self.updateMachineSuggestionsInfo(sugg_table)
+                    self.showSuggestions(self.sorted_coralnet_sugg)
 
         for input, attribute in zip(self.attributes, self.region_attributes.data):
             key = attribute['name']
