@@ -40,6 +40,7 @@ from source.Label import Label
 import source.Mask as Mask
 
 from source.QtImageViewer import QtImageViewer
+from source.QtColours import ColourController
 from source.QtReview import ReviewController
 from source.QtSweep import SweepController
 from source.QtToolMessagePanel import QtToolMessagePanel
@@ -258,6 +259,9 @@ class QtImageViewerPlus(QtImageViewer):
         # going over what the tools have put up for review
         self.review = ReviewController(self)
 
+        # the colours of the map, adjusted as it is drawn
+        self.colours = ColourController(self)
+
         self.undo_data = Undo()
 
         self.dragSelectionStart = None
@@ -475,6 +479,9 @@ class QtImageViewerPlus(QtImageViewer):
         else:
             self.setChannelImg(img, 0.0, scene_size, sampling_img)
 
+        # only those of the imagery are adjusted
+        self.colours.reload()
+
     def samplingImage(self, displayed_img):
         """
         The image the tools should read, which must be at the resolution of the ortho grid.
@@ -543,6 +550,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.tools.tools["IDENTIFY"].imageClosing()
         self.sweep.imageClosing()
         self.review.imageClosing()
+        self.colours.imageClosing()
 
         # clear selection and undo
         self.selected_blobs = []
@@ -2358,6 +2366,11 @@ class QtImageViewerPlus(QtImageViewer):
         return operation
 
 
+    def paintEvent(self, event):
+
+        self.colours.beforePaint()
+        super(QtImageViewerPlus, self).paintEvent(event)
+
     def resizeEvent(self, event):
         """
         Maintain current zoom on resize.
@@ -2369,6 +2382,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.updateMessagePanelPosition()
         self.sweep.panel.updatePosition()
         self.review.panel.updatePosition()
+        self.colours.placeBadge()
         event.accept()
 
 

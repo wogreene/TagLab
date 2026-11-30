@@ -1,7 +1,16 @@
+import math
 import os.path
+
+import cv2
+import numpy as np
+
 from PyQt5.QtCore import Qt, QPointF, QRectF, QFileInfo, QDir, pyqtSlot, pyqtSignal, QT_VERSION_STR
-from PyQt5.QtGui import QImage, QPainter, QPainterPath, QPen, QImageReader, QMouseEvent
+from PyQt5.QtGui import QImage, QPainter, QPainterPath, QPen, QImageReader, QMouseEvent, QTransform
 from PyQt5.QtWidgets import QApplication, QGraphicsView, QGraphicsScene, QFileDialog, QGraphicsItem
+
+
+# more pixels of an image than this are not worked on at once
+MOST_PIXELS = 32 * 1000 * 1000
 
 
 class QGraphicsBigImageItem(QGraphicsItem):
@@ -23,6 +32,12 @@ class QGraphicsBigImageItem(QGraphicsItem):
 
         self.image = QImage()
 
+        # the colours are changed with this (1 x 256 x 4) as the image is drawn
+        self.table = None
+
+    def setTable(self, table):
+        self.table = table
+
     def setImage(self, image):
         self.prepareGeometryChange()
         self.image = image if image is not None else QImage()
@@ -39,7 +54,67 @@ class QGraphicsBigImageItem(QGraphicsItem):
         if exposed.isEmpty():
             return
 
-        painter.drawImage(exposed, self.image, exposed)
+        if self.table is None:
+            painter.drawImage(exposed, self.image, exposed)
+        else:
+            self.paintAdjusted(painter, exposed)
+
+    def paintAdjusted(self, painter, exposed):
+        """
+        Draw the image with its colours changed. Only what is to be seen is worked on: pixels of the image when they are
+        shown large, and of the screen when they are shown small.
+        """
+        device = painter.device()
+        ratio = device.devicePixelRatioF() if device is not None else 1.0
+        transform = painter.worldTransform()
+
+        # when a view is drawn elsewhere than on the screen all of the image is exposed
+        if device is not None and transform.isInvertible():
+            visible = transform.inverted()[0].mapRect(QRectF(0, 0, device.width(), device.height()))
+            exposed = exposed.intersected(visible)
+            if exposed.isEmpty():
+                return
+
+        if abs(transform.m11()) * ratio >= 0.75:
+            # whole pixels of the image, or they would not be where they are without the adjustment
+            place = exposed.toAlignedRect().adjusted(-1, -1, 1, 1).intersected(self.image.rect())
+            if self.image.depth() == 32 and place.width() * place.height() <= MOST_PIXELS:
+                part = self.image.copy(place)
+                self.adjust(part)
+                painter.drawImage(QRectF(place), part)
+                return
+
+        target = transform.mapRect(exposed)
+        x0, y0 = math.floor(target.left() * ratio), math.floor(target.top() * ratio)
+        x1, y1 = math.ceil(target.right() * ratio), math.ceil(target.bottom() * ratio)
+        part = QImage(x1 - x0, y1 - y0, QImage.Format_ARGB32_Premultiplied)
+        part.fill(0)
+
+        p = QPainter(part)
+        p.setRenderHints(painter.renderHints())
+        p.setWorldTransform(transform * QTransform.fromScale(ratio, ratio) * QTransform.fromTranslate(-x0, -y0))
+        p.drawImage(exposed, self.image, exposed)
+        p.end()
+        self.adjust(part)
+
+        part.setDevicePixelRatio(ratio)
+        painter.save()
+        painter.resetTransform()
+        painter.drawImage(QPointF(x0 / ratio, y0 / ratio), part)
+        painter.restore()
+
+    def adjust(self, part):
+        """
+        Change the colours of an image.
+        """
+        bits = part.bits()
+        bits.setsize(part.sizeInBytes())
+        pixels = np.frombuffer(bits, np.uint8).reshape(part.height(), part.width(), 4)
+        adjusted = cv2.LUT(pixels, self.table)
+        if self.table[0, 0, :3].any():
+            # where there is no imagery it stays black
+            cv2.copyTo(pixels, cv2.inRange(pixels, (0, 0, 0, 0), (0, 0, 0, 255)), adjusted)
+        pixels[:] = adjusted
 
 
 class QtImageViewer(QGraphicsView):

@@ -105,6 +105,8 @@ from source.Image import Image
 from source.MapClassifier import MapClassifier
 from source.NewDataset import NewDataset
 from source.QtGridWidget import QtGridWidget
+from source.Colours import keepSettings
+from source.QtColours import QtColourPanel
 from source.Links import breakLinks, linksOf
 from source.QtBreakLinksDialog import QtBreakLinksDialog
 from source.QtDictionaryWidget import QtDictionaryWidget
@@ -497,6 +499,18 @@ class TagLab(QMainWindow):
         self.checkBoxMap.stateChanged[int].connect(self.viewerplus2.toggleImage)
         self.checkBoxMap.stateChanged[int].connect(self.saveGuiPreferences)
 
+        self.btnColours = QPushButton("Colors")
+        self.btnColours.setFocusPolicy(Qt.NoFocus)
+        self.btnColours.setToolTip("Adjust the colors of the map as it is shown (O: compare)")
+        self.btnColours.setStyleSheet("QPushButton { background: transparent; color: white; border: 1px solid "
+                                      "rgb(110,110,110); border-radius: 4px; padding: 1px 8px; }"
+                                      "QPushButton:hover { background: rgb(90,90,90); }"
+                                      "QPushButton:disabled { color: rgb(120,120,120); }")
+        self.btnColours.clicked.connect(self.adjustColours)
+        self.colour_panel = QtColourPanel(self)
+        self.colour_panel.changed.connect(self.coloursChanged)
+        self.colour_panel.allRequested.connect(self.useColoursOnAllMaps)
+
         self.labelZoom = QLabel("Zoom:")
         self.labelMouseLeft = QLabel("x:")
         self.labelMouseTop = QLabel("y:")
@@ -522,6 +536,7 @@ class TagLab(QMainWindow):
         layout_header.addWidget(self.checkBoxIds)
         layout_header.addWidget(self.checkBoxGrid)
         layout_header.addWidget(self.checkBoxMap)
+        layout_header.addWidget(self.btnColours)
         layout_header.addStretch()
         layout_header.addWidget(self.labelZoom)
         layout_header.addWidget(self.labelZoomInfo)
@@ -2491,6 +2506,10 @@ class TagLab(QMainWindow):
             # ACTIVATE "IDENTIFY CORALS" TOOL
             self.identifyCorals()
 
+        elif event.key() == Qt.Key_O and not (modifiers & Qt.ControlModifier):
+            # THE COLORS OF THE MAP, OR THOSE IT IS SHOWN WITH
+            self.compareColours()
+
         elif event.key() == Qt.Key_Space:
             if self.activeviewer is None or self.activeviewer.image is None:
                 return
@@ -3518,6 +3537,48 @@ class TagLab(QMainWindow):
         Activate the "Identify Corals" tool: the regions outlined already are given a class.
         """
         self.setTool("IDENTIFY")
+
+    @pyqtSlot()
+    def adjustColours(self):
+        """
+        Show the settings of the colors of the active map.
+        """
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        if viewer.image is not None:
+            self.colour_panel.show_(viewer.colours.settings, len(self.project.images) > 1, self.btnColours)
+
+    @pyqtSlot(object)
+    def coloursChanged(self, settings):
+
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        viewer.colours.change(settings)
+        for other in (self.viewerplus, self.viewerplus2):
+            if other is not viewer and other.image is not None and other.image is viewer.image:
+                other.colours.reload()
+
+    @pyqtSlot()
+    def useColoursOnAllMaps(self):
+
+        for image in self.project.images:
+            keepSettings(image, self.colour_panel.settings())
+        for viewer in (self.viewerplus, self.viewerplus2):
+            if viewer.image is not None:
+                viewer.colours.reload()
+
+    def compareColours(self):
+        """
+        Show the maps in view as they are, and back.
+        """
+        viewers = [viewer for viewer in (self.viewerplus, self.viewerplus2)
+                   if viewer.image is not None and (viewer is self.viewerplus or self.split_screen_flag)]
+        viewers = [viewer for viewer in viewers if not viewer.colours.settings.isNeutral()]
+        if not viewers:
+            if self.activeviewer is not None:
+                self.activeviewer.showWarning("The colors of this map are not adjusted")
+            return
+        original = any(viewer.colours.isOn() for viewer in viewers)
+        for viewer in viewers:
+            viewer.colours.showOriginal(original)
 
     @pyqtSlot()
     def toggleReview(self):
@@ -5351,7 +5412,7 @@ class TagLab(QMainWindow):
 
         for button in [self.btnMove, self.btnPoint, self.btnAssign, self.btnEditBorder, self.btnCut, self.btnFreehand,
                        self.btnCreateCrack, self.btnWatershed, self.btnBricksSegmentation, self.btnRows, self.btnRuler, self.btnFourClicks,
-                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnIdentify, self.btnCreateGrid, self.btnGrid, self.btnSweep, self.btnReview]:
+                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnIdentify, self.btnCreateGrid, self.btnGrid, self.btnSweep, self.btnReview, self.btnColours]:
             button.setEnabled(len(self.project.images) > 0)
 
         for button in [self.btnSplitScreen, self.btnAutoMatch, self.btnMatch]:

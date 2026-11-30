@@ -130,6 +130,7 @@ class QtHelpWidget(QWidget):
         self.gridlayout4.addWidget(QLabel("Review: Back"), 13, 0)
         self.gridlayout4.addWidget(QLabel("Sweep: Cell Done, Next"), 14, 0)
         self.gridlayout4.addWidget(QLabel("Sweep: Cell Before"), 15, 0)
+        self.gridlayout4.addWidget(QLabel("Compare Original Colors"), 16, 0)
         self.gridlayout4.addWidget(QLabel("<b>Click</b>"), 0, 1)
         self.gridlayout4.addWidget(QLabel("<b>Click + Shift</b>"), 1, 1)
         self.gridlayout4.addWidget(QLabel("<b>SPACE</b>"), 2, 1)
@@ -146,6 +147,7 @@ class QtHelpWidget(QWidget):
         self.gridlayout4.addWidget(QLabel("<b>Shift+V</b>"), 13, 1)
         self.gridlayout4.addWidget(QLabel("<b>TAB</b>"), 14, 1)
         self.gridlayout4.addWidget(QLabel("<b>Shift+TAB</b>"), 15, 1)
+        self.gridlayout4.addWidget(QLabel("<b>O</b>"), 16, 1)
 
         self.groupbox_commands.setLayout(self.gridlayout4)
 
