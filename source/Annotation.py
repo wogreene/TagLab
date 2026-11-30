@@ -319,21 +319,26 @@ class Annotation(object):
             return True
         return False
 
-    def createNegative(self, blobs, wa):
+    def createNegative(self, blobs, wa, angle=0.0):
 
-        inner_blobs = self.calculate_inner_intersecting_blobs(wa) # blobs that are fully inside OR just intersecting the working area
+        inner_blobs = self.calculate_inner_intersecting_blobs(wa, angle) # blobs that are fully inside OR just intersecting the working area
         boxes = []
         for blob in blobs:
             boxes.append(blob.bbox)
 
-        wamask = np.zeros((wa[3], wa[2])).astype(np.uint8)
-        mask = wamask.copy()
-        box = wa.copy()
+        # the working area, or the box that encloses it if it lies at an angle
+        box = genutils.workingAreaBoundingBox(wa, angle) if angle else wa.copy()
+        mask = np.zeros((box[3], box[2])).astype(np.uint8)
 
         for blob in inner_blobs:
             Mask.paintMask(mask, box, blob.getMask().astype(np.uint8), blob.bbox, 1)
 
         inversemask = 1 - mask
+        if angle:
+            corners = np.round(genutils.workingAreaCorners(wa, angle) - [box[1], box[0]]).astype(np.int32)
+            inside = np.zeros_like(mask)
+            fillPoly(inside, [corners], 1)
+            inversemask = inversemask * inside
         area_min = 0.0
         created_blobs = self.blobsFromMask(inversemask, box[1], box[0], area_min)
 
@@ -1066,7 +1071,7 @@ class Annotation(object):
         df = pd.DataFrame(dict, columns=list(dict.keys()))
         df.to_csv(filename, sep=',', index=False)
 
-    def export_annotation_points_inside_an_area(self, plot_number, filename, bbox):
+    def export_annotation_points_inside_an_area(self, plot_number, filename, bbox, project=None):
 
         top = bbox[0]
         left = bbox[1]
@@ -1080,6 +1085,9 @@ class Annotation(object):
             x = point.coordx
             y = point.coordy
             if x >= left and x < right and y >= top and y < bottom:
+                if project is not None and project.hasRotatedWorkingArea() and \
+                        not genutils.workingAreaContains(project.working_area, project.working_area_angle, x, y):
+                    continue
                 x_coords.append(x)
                 y_coords.append(y)
                 labels.append(point.class_name)
@@ -1108,7 +1116,7 @@ class Annotation(object):
         return df
 
     def export_image_data_for_Scripps(self, size, filename, project):
-        label_map = self.create_label_map(size, labels_dictionary=project.labels, working_area=project.working_area)
+        label_map = self.create_label_map(size, labels_dictionary=project.labels, working_area=project.workingAreaBox())
         label_map.save(filename, 'png')
 
     def computeBBoxWithAffineTransform(self, rot, tra) -> QRectF:
@@ -1320,7 +1328,7 @@ class Annotation(object):
 
         return imported_points
 
-    def exportCoralNetCSVAnn(self, output_dir, channel, annotations, working_area):
+    def exportCoralNetCSVAnn(self, output_dir, channel, annotations, working_area, angle=0.0):
         """
         The function exports a CoralNet formatted CSV file (Name, Row, Column, Label) for all points
         in user specified work area. No tiles are made, and point locations are based on the current map
@@ -1354,8 +1362,12 @@ class Annotation(object):
             x = point_dict['X']
             y = point_dict['Y']
 
-            # If inside the box, add to subset
-            if left <= x <= right and top <= y <= bottom:
+            # If inside the working area, add to subset
+            if angle:
+                inside = bool(genutils.workingAreaContains(working_area, angle, x, y))
+            else:
+                inside = left <= x <= right and top <= y <= bottom
+            if inside:
                 point_data = point.data
                 # Update the attributes
                 point_data['Label'] = point.class_name
@@ -1373,7 +1385,8 @@ class Annotation(object):
 
         return csv_file
 
-    def exportCoralNetData(self, output_dir, channel, annotations, working_area, tile_size=2048, max_size=8000):
+    def exportCoralNetData(self, output_dir, channel, annotations, working_area, tile_size=2048, max_size=8000,
+                           angle=0.0):
         """
         The function exports a CoralNet formatted CSV file (Name, Row, Column, Label) for all points
         in the user-specified work area. Tiles are made, and point locations are based on the tile
@@ -1396,7 +1409,8 @@ class Annotation(object):
 
         # Selected working area
         if working_area:
-            top, left, width, height = working_area
+            # the tiles cover the box that encloses an area at an angle; its points are those inside
+            top, left, width, height = genutils.workingAreaBoundingBox(working_area, angle) if angle else working_area
             bottom = top + height
             right = left + width
         else:
@@ -1433,7 +1447,7 @@ class Annotation(object):
             tile_path = os.path.join(tiles_dir, tile_name)
 
             # Find all point annotations within the tile bounding box
-            ann_points_in_box = annotations.getAnnPointsWithinBox(tile_name, bbox, xoff, yoff)
+            ann_points_in_box = annotations.getAnnPointsWithinBox(tile_name, bbox, xoff, yoff, working_area, angle)
 
             # If there are point annotations, save the image and add to the dataframe
             if ann_points_in_box:
@@ -1465,7 +1479,7 @@ class Annotation(object):
                     tile_path = os.path.join(tiles_dir, tile_name)
 
                     # Find all point annotations within the tile bounding box
-                    ann_points_in_box = annotations.getAnnPointsWithinBox(tile_name, bbox, xoff, yoff)
+                    ann_points_in_box = annotations.getAnnPointsWithinBox(tile_name, bbox, xoff, yoff, working_area, angle)
 
                     # If there are point annotations, save the tile and extend the points list
                     if ann_points_in_box:
@@ -1480,7 +1494,7 @@ class Annotation(object):
 
         return output_dir, csv_file
 
-    def getAnnPointsWithinBox(self, tile_name, box, xoff, yoff):
+    def getAnnPointsWithinBox(self, tile_name, box, xoff, yoff, working_area=None, angle=0.0):
         """
         Simple function to get the point annotations within a work area for CoralNet.
         """
@@ -1504,6 +1518,8 @@ class Annotation(object):
 
             # If inside the box, add to subset
             if left <= x <= right and top <= y <= bottom:
+                if working_area and angle and not genutils.workingAreaContains(working_area, angle, x, y):
+                    continue
                 # Add the additional attributes
                 point_dict['Name'] = tile_name
                 point_dict['Label'] = point.class_name

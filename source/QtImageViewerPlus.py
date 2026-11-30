@@ -1886,7 +1886,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.scene.invalidate()
         self.selectionChanged.emit()
 
-    def selectByWorkingArea(self, wa, redraw=True):
+    def selectByWorkingArea(self, wa, redraw=True, angle=0.0):
         """
         Select all the blobs that are inside the working area.
         """
@@ -1894,7 +1894,7 @@ class QtImageViewerPlus(QtImageViewer):
             self.updateBlobQPath(blob, False)
         self.selected_blobs.clear()        
         for blob in self.image.annotations.seg_blobs:
-            if Mask.checkIntersection(wa, blob.bbox):
+            if genutils.workingAreaTouches(wa, angle, blob.bbox) if angle else Mask.checkIntersection(wa, blob.bbox):
                 if blob not in self.selected_blobs:
                     self.selected_blobs.append(blob)
                     self.updateBlobQPath(blob, True)

@@ -2,6 +2,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QDialog, QFileDialog, QVBoxLayout, QHBoxLayout, QComboBox, QCheckBox, QLabel, QPushButton, QSpinBox, QMessageBox
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
+from source import genutils
 
 class QtSVGExport(QDialog):
 
@@ -340,12 +341,8 @@ class QtSVGExport(QDialog):
 
             # Add working area outline if selected
             if self.options["export_workingarea"] and self.project.working_area is not None:
-                map_outline = [
-                    (self.project.working_area[1], self.project.working_area[0]),
-                    (self.project.working_area[1] + self.project.working_area[2], self.project.working_area[0]),
-                    (self.project.working_area[1] + self.project.working_area[2], self.project.working_area[0] + self.project.working_area[3]),
-                    (self.project.working_area[1], self.project.working_area[0] + self.project.working_area[3])
-                ]
+                corners = genutils.workingAreaCorners(self.project.working_area, self.project.working_area_angle)
+                map_outline = [(float(x), float(y)) for x, y in corners]
                 if georef and transform:
                     map_outline = [transform * (x, y) for x, y in map_outline]
                 

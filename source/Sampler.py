@@ -2,6 +2,7 @@
 import math
 import numpy as np
 import random
+from source import genutils
 from source.Mask import checkIntersection
 
 
@@ -160,7 +161,7 @@ class Sampler(object):
 
         return False
 
-    def generateInsideWA(self, working_area, number_of_areas, overlap=False):
+    def generateInsideWA(self, working_area, number_of_areas, overlap=False, angle=0.0):
         """
         Generate samples inside a working area.
         """
@@ -170,7 +171,25 @@ class Sampler(object):
         w = self.width
         h = self.height
 
-        if overlap:
+        if angle:
+            # the sampling areas are upright: they are drawn in the box around the area, and kept if inside it
+            box = genutils.workingAreaBoundingBox(working_area, angle)
+            for i in range(20000):
+                offx = random.randint(0, max(0, box[2] - w - 1))
+                offy = random.randint(0, max(0, box[3] - h - 1))
+                xs = [box[1] + offx, box[1] + offx + w, box[1] + offx + w, box[1] + offx]
+                ys = [box[0] + offy, box[0] + offy, box[0] + offy + h, box[0] + offy + h]
+                if not genutils.workingAreaContains(working_area, angle, xs, ys).all():
+                    continue
+                sampling_area = [offy, offx, w, h]
+                if overlap or not self.overlap(sampling_area):
+                    self.sampling_areas.append(sampling_area)
+
+                if len(self.sampling_areas) >= number_of_areas:
+                    break
+            # what follows adds the corner these are relative to
+            working_area = box
+        elif overlap:
             for i in range(number_of_areas):
                 offx = random.randint(0, working_area[2] - w - 1)
                 offy = random.randint(0, working_area[3] - h - 1)

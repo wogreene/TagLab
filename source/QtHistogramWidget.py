@@ -35,7 +35,7 @@ import cv2
 
 class QtHistogramWidget(QWidget):
 
-    def __init__(self, annotations, labels_dictionary, scale_factor, year, working_area, parent=None):
+    def __init__(self, annotations, labels_dictionary, scale_factor, year, working_area, parent=None, angle=0.0):
 
         super(QtHistogramWidget, self).__init__(parent)
 
@@ -57,7 +57,7 @@ class QtHistogramWidget(QWidget):
             self.blobs = annotations.seg_blobs
         else:
             # only the blobs inside the working area are considered
-            self.blobs = annotations.calculate_inner_blobs(working_area)
+            self.blobs = annotations.calculate_inner_blobs(working_area, angle)
 
         for blob in self.blobs:
             labels_set.add(blob.class_name)

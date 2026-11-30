@@ -15,6 +15,7 @@ from rasterio.transform import from_origin, from_gcps
 from affine import Affine
 from scipy import ndimage
 import pandas as pd
+from source import genutils
 from source.Blob import Blob
 from source.Shape import Shape
 from source.Mask import subtract
@@ -286,14 +287,12 @@ def createPolygon(blob, transform):
     return newPolygon
 
 
-def createPolygonFromWorkingArea(working_area, georef_filename):
+def createPolygonFromWorkingArea(working_area, georef_filename, angle=0.0):
 
     img = rio.open(georef_filename)
     transform = img.transform
 
-    wa_coord = [(working_area[1], working_area[0]), (working_area[1] + working_area[2], working_area[0]),
-				(working_area[1] + working_area[2], working_area[0] + working_area[3]),
-				(working_area[1], working_area[0] + working_area[3])]
+    wa_coord = [(float(x), float(y)) for x, y in genutils.workingAreaCorners(working_area, angle)]
 
     # load blob.contour and transform coordinate
     wa_coord_change = changeFormat(wa_coord, transform)
@@ -479,9 +478,13 @@ def write_a_single_polygon_as_shapefile(image, polygon, georef_filename, output_
     # Create the data source (this will create your .shp file)
     data_source = driver.CreateDataSource(output_filename)
 
-    # Set up the Coordinate Reference System (e.g., WGS84 / EPSG:4326)
+    # the coordinates of the polygon are those of the map, whatever its reference system is
     srs = osr.SpatialReference()
-    srs.ImportFromEPSG(4326)
+    with rio.open(georef_filename) as img:
+        if img.crs is not None:
+            srs.ImportFromWkt(img.crs.to_wkt())
+        else:
+            srs.ImportFromEPSG(4326)
 
     basename = os.path.basename(output_filename)
 
@@ -530,7 +533,7 @@ def write_annotations_as_shapefile(project, image, blobs, georef_filename, outpu
 
     if working_area is not None:
         # only the blobs inside the working area are considered
-        blobs = annotations.calculate_inner_blobs(working_area)
+        blobs = annotations.calculate_inner_blobs(working_area, getattr(project, "working_area_angle", 0.0))
 
 
     # create the list of visible instances
@@ -715,7 +718,7 @@ def saveClippedTiff(input, blobs, georef_filename, name):
     with rio.open(name, "w", **out_meta) as dest:
         dest.write(out_image)
 
-def saveGeorefLabelMap(label_map, georef_filename, working_area, out_name):
+def saveGeorefLabelMap(label_map, georef_filename, working_area, out_name, angle=0.0):
 
     ## TO DO: CLEAN UP THIS FUNCTION!
 
@@ -737,7 +740,7 @@ def saveGeorefLabelMap(label_map, georef_filename, working_area, out_name):
 
         dataset = rio.open(out_name + ".tif")
         # convert the working area into a polygon
-        working_area_polygon = createPolygonFromWorkingArea(working_area, georef_filename)
+        working_area_polygon = createPolygonFromWorkingArea(working_area, georef_filename, angle)
         # crop the raster using the working area polygon
         out_image, out_transform = rio.mask.mask(dataset, [working_area_polygon], crop=True)
         out_meta = dataset.meta.copy()

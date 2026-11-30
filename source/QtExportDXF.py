@@ -4,6 +4,7 @@ import ezdxf
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.entities import Layer
 import source.RasterOps as rasterops
+from source import genutils
 
 class QtDXFExport(QDialog):  # Change QWidget to QDialog
 
@@ -218,13 +219,9 @@ class QtDXFExport(QDialog):  # Change QWidget to QDialog
                 )
             # Add working area outline if selected
             if self.options["export_workingarea"] and self.project.working_area is not None:
-                map_outline = [
-                    (self.project.working_area[1], self.project.working_area[0]),
-                    (self.project.working_area[1] + self.project.working_area[2], self.project.working_area[0]),
-                    (self.project.working_area[1] + self.project.working_area[2], self.project.working_area[0] + self.project.working_area[3]),
-                    (self.project.working_area[1], self.project.working_area[0] + self.project.working_area[3]),
-                    (self.project.working_area[1], self.project.working_area[0])
-                ]
+                corners = genutils.workingAreaCorners(self.project.working_area, self.project.working_area_angle)
+                map_outline = [(float(x), float(y)) for x, y in corners]
+                map_outline.append(map_outline[0])
                 if georef:
                     map_outline = [transform * (x, y) for x, y in map_outline]
                 else:

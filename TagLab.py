@@ -2049,16 +2049,22 @@ class TagLab(QMainWindow):
                         # image is just georeferenced
 
                         # working area as shapefile
-                        output_filename = os.path.join(folderName, "working_area.shp")
-                        wa_poly = rasterops.createPolygonFromWorkingArea(self.project.working_area,
-                                                                             image.georef_filename)
-                        rasterops.write_a_single_polygon_as_shapefile(image, wa_poly, image.georef_filename,
+                        if self.project.working_area is not None:
+                            output_filename = os.path.join(folderName, "working_area.shp")
+                            wa_poly = rasterops.createPolygonFromWorkingArea(self.project.working_area,
+                                                                             image.georef_filename,
+                                                                             self.project.working_area_angle)
+                            rasterops.write_a_single_polygon_as_shapefile(image, wa_poly, image.georef_filename,
                                                                           output_filename)
 
                         # annotations as shapefile
                         output_filename = os.path.join(folderName, "annotations.shp")
-                        rasterops.write_annotations_as_shapefile(self.project, image, image.annotations,
+                        rasterops.write_annotations_as_shapefile(self.project, image, image.annotations.seg_blobs,
                                                                          image.georef_filename, output_filename)
+
+                        if self.project.working_area is None:
+                            QMessageBox.warning(self, "Warning", "The project has no working area: only the "
+                                                                 "annotations were exported.")
 
     @pyqtSlot()
     def exportGenetSVG(self):
@@ -3707,7 +3713,7 @@ class TagLab(QMainWindow):
         wa = self.project.working_area
         if wa is None:
             return
-        view.selectByWorkingArea(wa)
+        view.selectByWorkingArea(wa, angle=self.project.working_area_angle)
         logfile.info("[OP-SELECT] Blobs in the working area have been selected.")
 
     def selectByProperties(self):
@@ -4063,7 +4069,7 @@ class TagLab(QMainWindow):
         message = "[OP-CREATE] CREATE NEGATIVE REGIONS BEGIN operation begins "
         logfile.info(message)
 
-        created_blobs = view.annotations.createNegative(view.selected_blobs,wa)
+        created_blobs = view.annotations.createNegative(view.selected_blobs, wa, self.project.working_area_angle)
 
         if created_blobs:
             view.resetSelection()
@@ -4841,7 +4847,7 @@ class TagLab(QMainWindow):
 
         if self.sample_point_widget.radio_WA.isChecked():
             number_of_areas = int(self.sample_point_widget.edit_number_areas_WA.text())
-            sampler.generateInsideWA(working_area, number_of_areas)
+            sampler.generateInsideWA(working_area, number_of_areas, angle=self.project.working_area_angle)
 
         if self.sample_point_widget.radio_T.isChecked():
             number_of_areas = int(self.sample_point_widget.edit_number_areas_T.text())
@@ -6169,7 +6175,10 @@ class TagLab(QMainWindow):
             folder_name = QFileDialog.getExistingDirectory(self, "Choose a Folder for the export", "")
             if folder_name:
 
-                working_area = self.project.working_area
+                # the box around it, if it lies at an angle: the points are those inside it
+                working_area = self.project.workingAreaBox()
+                if working_area is None:
+                    working_area = [0, 0, self.viewerplus.image.width, self.viewerplus.image.height]
 
                 # expand the working area to consider points inside it
                 pad = 10
@@ -6220,7 +6229,7 @@ class TagLab(QMainWindow):
                         filename = os.path.join(folder_name, self.viewerplus.image.name) + "_tile{:04d}_offx={:05d}_offy={:05d}.png".format(idx, x1, y1)
                         img_tile.save(filename)
 
-                        df2 = self.viewerplus.image.annotations.export_annotation_points_inside_an_area(idx, filename, bbox)
+                        df2 = self.viewerplus.image.annotations.export_annotation_points_inside_an_area(idx, filename, bbox, self.project)
 
                         if df is None:
                             df = df2
@@ -6269,7 +6278,8 @@ class TagLab(QMainWindow):
 
             histo_widget = QtHistogramWidget(self.activeviewer.annotations, self.project.labels,
                                              self.activeviewer.image.pixelSize(),
-                                             self.activeviewer.image.acquisition_date, self.project.working_area, self)
+                                             self.activeviewer.image.acquisition_date, self.project.working_area, self,
+                                             self.project.working_area_angle)
             histo_widget.setWindowModality(Qt.WindowModal)
             histo_widget.show()
 
@@ -6620,7 +6630,8 @@ class TagLab(QMainWindow):
             label_map_np = genutils.qimageToNumpyArray(label_map_img)
             georef_filename = self.activeviewer.image.georef_filename
             outfilename = os.path.splitext(output_filename)[0]
-            rasterops.saveGeorefLabelMap(label_map_np, georef_filename, self.project.working_area, outfilename)
+            rasterops.saveGeorefLabelMap(label_map_np, georef_filename, self.project.working_area, outfilename,
+                                         self.project.working_area_angle)
 
             QApplication.restoreOverrideCursor()
 
@@ -6656,7 +6667,8 @@ class TagLab(QMainWindow):
             myimage_np = genutils.qimageToNumpyArray(self.activeviewer.image.getRGBChannel().qimage)
             georef_filename = self.activeviewer.image.georef_filename
             outfilename = os.path.splitext(output_filename)[0]
-            rasterops.saveGeorefLabelMap(myimage_np, georef_filename, self.project.working_area, outfilename)
+            rasterops.saveGeorefLabelMap(myimage_np, georef_filename, self.project.working_area, outfilename,
+                                         self.project.working_area_angle)
 
             QApplication.restoreOverrideCursor()
 
@@ -7034,7 +7046,8 @@ class TagLab(QMainWindow):
             if self.project.working_area is None:
                 blobs = self.activeviewer.annotations.seg_blobs
             else:
-                blobs = self.activeviewer.annotations.calculate_inner_blobs(self.project.working_area)
+                blobs = self.activeviewer.annotations.calculate_inner_blobs(self.project.working_area,
+                                                                                self.project.working_area_angle)
 
             gf = self.activeviewer.image.georef_filename
             rasterops.saveClippedTiff(input_tiff, blobs, gf, output_filename)
@@ -7138,7 +7151,8 @@ class TagLab(QMainWindow):
             csv_file = self.activeviewer.annotations.exportCoralNetCSVAnn(folder_name,
                                                                           channel,
                                                                           annotations,
-                                                                          working_area)
+                                                                          working_area,
+                                                                          self.project.working_area_angle)
 
             box.setText(f"Exported data to {os.path.basename(csv_file)}")
             box.exec()
@@ -7570,7 +7584,7 @@ class TagLab(QMainWindow):
                 orthoimage = self.activeviewer.img_map
                 target_pixel_size = classifier_selected['Scale']
                 self.classifier.setup(orthoimage, self.activeviewer.image.pixelSize(), target_pixel_size,
-                                      working_area=self.project.working_area, padding=256)
+                                      working_area=self.project.workingAreaBox(), padding=256)
 
                 self.progress_bar.showPerc()
                 self.progress_bar.setMessage("Classification: ")

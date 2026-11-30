@@ -249,6 +249,20 @@ class Project(QObject):
 
         self.markers = markers  # Store alignment markers with 'ref' & 'coreg' images
 
+    def hasRotatedWorkingArea(self):
+
+        return self.working_area is not None and bool(self.working_area_angle)
+
+    def workingAreaBox(self):
+        """
+        The working area as a box (top, left, width, height), or None: the box that encloses it, if it lies at an
+        angle. It is for what has to cut a rectangle out of a map, not for deciding what is inside the area.
+        """
+
+        if self.hasRotatedWorkingArea():
+            return genutils.workingAreaBoundingBox(self.working_area, self.working_area_angle)
+        return self.working_area
+
     def importLabelsFromConfiguration(self, dictionary):
         """
         This function should be removed when the Labels Panel will be finished.

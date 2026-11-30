@@ -110,7 +110,8 @@ class QtExportCoralNetDataWidget(QWidget):
             output_dir, csv_file = self.parent().activeviewer.annotations.exportCoralNetData(self.output_dir,
                                                                                              channel,
                                                                                              annotations,
-                                                                                             working_area)
+                                                                                             working_area,
+                                                                                             angle=self.parent().project.working_area_angle)
 
             self.close()
             box.setText(f"Exported data to {os.path.basename(output_dir)}")

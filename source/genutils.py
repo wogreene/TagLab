@@ -115,6 +115,24 @@ def workingAreaBoundingBox(working_area, angle_degrees):
             int(math.ceil(right - left)), int(math.ceil(bottom - top))]
 
 
+def workingAreaTouches(working_area, angle_degrees, bbox):
+    """
+    Whether a box (top, left, width, height) has anything in common with a (possibly rotated) working area.
+    """
+
+    corners = workingAreaCorners(working_area, angle_degrees)
+    top, left, width, height = (float(v) for v in bbox[:4])
+    box = np.array([[left, top], [left + width, top], [left + width, top + height], [left, top + height]])
+
+    # two rectangles are apart if they are along the direction of one of their sides
+    for side in (corners[1] - corners[0], corners[3] - corners[0], box[1] - box[0], box[3] - box[0]):
+        a, b = corners @ side, box @ side
+        if a.max() < b.min() or b.max() < a.min():
+            return False
+
+    return True
+
+
 def clampCoords(x, y, W, H):
 
     if x < 0:

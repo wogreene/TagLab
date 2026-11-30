@@ -716,7 +716,8 @@ class QtCoralNetToolboxWidget(QWidget):
                                                                                          channel,
                                                                                          annotations,
                                                                                          working_area,
-                                                                                         tile_size)
+                                                                                         tile_size,
+                                                                                         angle=self.parent().project.working_area_angle)
         if os.path.exists(csv_file):
             self.output_folder = f"{output_dir}"
             self.tiles_folder = f"{output_dir}/tiles"
