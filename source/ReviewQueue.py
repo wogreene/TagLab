@@ -26,6 +26,9 @@ from PyQt5.QtCore import QRectF
 
 METADATA_KEY = "taglab_review"
 
+# what is reviewed
+ALL, OUTLINES, CLASSES, DEAD = "all", "outlines", "classes", "dead"
+
 # what is shown smaller than this share of the view is not being looked at
 LEAST_SHARE = 0.1
 

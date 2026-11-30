@@ -36,7 +36,7 @@ from source import Device
 from source.IsolateSegmenter import IsolatePoint, IsolateSegmenter, MAX_CROP_PX, componentAt
 from source.genutils import qimageToNumpyArray
 from source.Mask import checkIntersection, paintMask
-from source.ReviewQueue import ReviewQueue, inSight, store, stored
+from source.ReviewQueue import OUTLINES, ReviewQueue, store, stored
 from source.tools.Tool import Tool
 
 # The score of an outline is an estimate of its overlap (IoU) with the one that would be drawn by hand. On 900 corals,
@@ -961,79 +961,19 @@ class IsolateClicker(Tool):
             return []
         return session.review.present(self.viewerplus.annotations.seg_blobs)
 
-    def inSight(self, item):
-        return inSight(self.viewerplus, item.bbox)
-
-    def reviewing(self):
+    def review(self):
         """
-        Whether the view is on the region being reviewed.
+        Go over what was put up for review, with any tool.
         """
-        session = self.session()
-        if session is None:
-            return False
-        current = session.review.currentOf(self.regionsOfReview())
-        return current is not None and self.inSight(current)
-
-    def canReview(self):
-        return len(self.regionsToReview()) > 0
-
-    def reviewNext(self):
-        """
-        Show the next region to review, alone in the selection. If the view has left the one being reviewed, it
-        comes back to it.
-        """
-        session = self.session()
-        regions = self.regionsOfReview()
-        if session is None or not regions:
-            self.viewerplus.showWarning("No regions to review")
-            return
-
-        blob = session.review.advance(regions, self.inSight)
-        self.keepReview()
-        if blob is None:
-            self.viewerplus.showWarning("All of them have been reviewed (SHIFT + V goes back)")
-            self.updatePanel()
-            return
-        self.showReviewed(blob)
-
-    def reviewBack(self):
-        """
-        Back to the region reviewed before. Returns False if there is none.
-        """
-        session = self.session()
-        blob = session.review.back(self.regionsOfReview()) if session is not None else None
-        if blob is None:
-            return False
-        self.keepReview()
-        self.showReviewed(blob)
-        return True
-
-    def reviewAgain(self):
-
-        self.session().review.restart()
-        self.reviewNext()
-
-    def showReviewed(self, blob):
-
-        self.viewerplus.resetSelection()
-        self.viewerplus.addToSelectedList(blob)
-        self.viewerplus.showRegion(blob)
-        self.updatePanel()
+        self.viewerplus.review.start(OUTLINES)
 
     def reviewText(self, actions):
         """
-        What the panel says of the review. Its buttons are added to the others.
+        What the panel says of the review. Its button is added to the others.
         """
-        regions, left = self.regionsOfReview(), self.regionsToReview()
-        if not regions:
-            return ""
+        left = self.regionsToReview()
         if not left:
-            actions.append(("Review again", self.reviewAgain))
-            return "All the {:d} uncertain ones have been reviewed".format(len(regions))
-
-        begun = len(left) < len(regions) or self.session().review.current is not None
-        actions.append(("Continue review" if begun else "Review", self.reviewNext))
-        if begun:
-            actions.append(("Previous", self.reviewBack))
-        return "<b>{:d} to review</b>{:s}, the least certain first (V: next, SHIFT + V: back, from any tool)".format(
-            len(left), " of {:d}".format(len(regions)) if len(left) < len(regions) else "")
+            return ""
+        begun = len(left) < len(self.regionsOfReview()) or self.session().review.current is not None
+        actions.append(("Continue review" if begun else "Review", self.review))
+        return "<b>{:d} to review</b>, with any tool (V)".format(len(left))

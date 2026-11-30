@@ -298,6 +298,7 @@ class TagLab(QMainWindow):
         self.btnAutoClassification = self.newButton("auto.png", "Fully auto semantic segmentation", flatbuttonstyle, self.selectClassifier)
         self.btnIdentify           = self.newButton("identify.png", "Identify the corals that are outlined", flatbuttonstyle, self.identifyCorals)
         self.btnSweep              = self.newButton("sweep.png", "Guided sweep: go over the area one cell at a time (TAB: done, next)", flatbuttonstyle, self.toggleSweep)
+        self.btnReview             = self.newButton("review.png", "Review what the tools have flagged, with any tool in use (V: next, Shift+V: back)", flatbuttonstyle, self.toggleReview)
         self.btnCreateGrid         = self.newButton("grid.png", "Create grid",                flatbuttonstyle, self.createGrid)
         self.btnGrid               = self.newButton("grid-edit.png", "Active/disactive grid operations", flatbuttonstyle, self.toggleGrid)
         self.btnSplitScreen        = self.newButton("split.png", "Split screen",              flatbuttonstyle, self.toggleComparison)
@@ -352,6 +353,7 @@ class TagLab(QMainWindow):
         layout_tools.addWidget(self.btnCreateGrid)
         layout_tools.addWidget(self.btnGrid)
         layout_tools.addWidget(self.btnSweep)
+        layout_tools.addWidget(self.btnReview)
         layout_tools.addWidget(labelSeparator4) #separator-----------------------------------
         layout_tools.addWidget(self.btnSplitScreen)
         layout_tools.addWidget(self.btnAutoMatch)
@@ -759,6 +761,8 @@ class TagLab(QMainWindow):
         for viewer in (self.viewerplus, self.viewerplus2):
             viewer.sweep.changed.connect(self.updateSweepPreview)
             viewer.sweep.closed.connect(self.sweepClosed)
+            viewer.review.switched.connect(self.reviewSwitched)
+            viewer.review.breakRequested.connect(self.breakLinks)
 
         # TAB is only taken while a sweep is on: otherwise it goes from one field to the next, as usual
         self.sweepNext = QShortcut(QKeySequence(Qt.Key_Tab), self)
@@ -2476,7 +2480,7 @@ class TagLab(QMainWindow):
             self.isolateClicker()
 
         elif event.key() == Qt.Key_V and not (modifiers & Qt.ControlModifier):
-            # NEXT REGION TO REVIEW (ISOLATE CLICKER, SEED FROM TIMEPOINT, IDENTIFY CORALS)
+            # NEXT REGION TO REVIEW
             self.reviewNext(backwards=bool(modifiers & Qt.ShiftModifier))
 
         elif event.key() == Qt.Key_T and not (modifiers & Qt.ControlModifier):
@@ -3513,39 +3517,37 @@ class TagLab(QMainWindow):
         """
         self.setTool("IDENTIFY")
 
+    @pyqtSlot()
+    def toggleReview(self):
+        """
+        Switch the review on or off.
+        """
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        if self.btnReview.isChecked():
+            if not viewer.review.start():
+                self.btnReview.setChecked(False)
+        else:
+            for other in (self.viewerplus, self.viewerplus2):
+                other.review.stop()
+
+    @pyqtSlot()
+    def reviewSwitched(self):
+
+        self.btnReview.setChecked(self.viewerplus.review.active or self.viewerplus2.review.active)
+
     def reviewNext(self, backwards=False):
         """
-        Show the next region to review, or the one before, of the tools that outline, or classify, many at once.
+        Go on with the review, or back, whatever tool is in use.
         """
-        if self.activeviewer is None or self.activeviewer.image is None:
+        viewer = self.activeviewer
+        if viewer is None or viewer.image is None:
             return
-
-        tools = self.activeviewer.tools
-        # the review that is under way, then that of the tool in use
-        keys = sorted(["ISOLATE", "SEED", "IDENTIFY"],
-                      key=lambda key: (not tools.tools[key].reviewing(), key != tools.tool))
-        for key in keys:
-            reviewer = tools.tools[key]
-            if backwards:
-                if reviewer.reviewBack():
-                    if key == "IDENTIFY" and tools.tool != key:
-                        # it is the tool that shows the choices
-                        blob = reviewer.reviewed
-                        self.setTool(key)
-                        reviewer.show(blob)
-                    return
-            elif reviewer.canReview():
-                if key == "IDENTIFY" and tools.tool != key:
-                    self.setTool(key)
-                reviewer.reviewNext()
-                return
-
-        if backwards:
-            self.activeviewer.showWarning("There is none before")
-        elif tools.tool in ("ISOLATE", "SEED"):
-            tools.tools[tools.tool].reviewNext()
+        if not viewer.review.active:
+            viewer.review.start()
+        elif backwards:
+            viewer.review.back()
         else:
-            self.activeviewer.showWarning("No regions to review")
+            viewer.review.next()
 
     @pyqtSlot()
     def breakLinks(self):
@@ -3557,6 +3559,9 @@ class TagLab(QMainWindow):
             return
 
         blobs = list(view.selected_blobs)
+        if not blobs:
+            reviewed = view.review.region()
+            blobs = [reviewed] if view.review.active and reviewed is not None else []
         if not blobs:
             view.showWarning("Select the regions whose links are to be broken")
             return
@@ -3577,6 +3582,7 @@ class TagLab(QMainWindow):
         breakLinks(view, blobs, links)
         self.data_panel.rebuild()
         logfile.info("[OP-BREAKLINKS] " + "; ".join(link.text() for link in links))
+        view.review.changed()
         view.showWarning("Links broken (Ctrl+Z to undo)", 4000)
 
     @pyqtSlot()
@@ -4643,6 +4649,9 @@ class TagLab(QMainWindow):
         for viewer in (self.viewerplus, self.viewerplus2):
             try:
                 self.project.blobClassChanged.connect(viewer.tools.tools["IDENTIFY"].classChanged, type=Qt.UniqueConnection)
+                self.project.blobClassChanged.connect(viewer.review.classChanged, type=Qt.UniqueConnection)
+                self.project.blobUpdated.connect(viewer.review.regionChanged, type=Qt.UniqueConnection)
+                self.project.correspTableChanged.connect(viewer.review.changed, type=Qt.UniqueConnection)
             except TypeError:
                 pass
 
@@ -5327,7 +5336,7 @@ class TagLab(QMainWindow):
 
         for button in [self.btnMove, self.btnPoint, self.btnAssign, self.btnEditBorder, self.btnCut, self.btnFreehand,
                        self.btnCreateCrack, self.btnWatershed, self.btnBricksSegmentation, self.btnRows, self.btnRuler, self.btnFourClicks,
-                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnIdentify, self.btnCreateGrid, self.btnGrid, self.btnSweep]:
+                       self.btnRitm, self.btnIsolate, self.btnSeed, self.btnSam, self.btnAutoClassification, self.btnIdentify, self.btnCreateGrid, self.btnGrid, self.btnSweep, self.btnReview]:
             button.setEnabled(len(self.project.images) > 0)
 
         for button in [self.btnSplitScreen, self.btnAutoMatch, self.btnMatch]:

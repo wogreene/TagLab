@@ -32,7 +32,7 @@ from source import AutoFit
 from source.FreeTransform import FreeTransform
 from source.IsolateSegmenter import IsolatePoint
 from source.QtImportTimepointDialog import QtImportTimepointDialog
-from source.ReviewQueue import Progress, inSight, stored
+from source.ReviewQueue import DEAD as DEAD_ONES, Progress, stored
 from source.RegionTransfer import find_table, link_orientation, pixel_matrix
 from source.SeedSegmenter import SeedPoint, SeedResult, SeedSegmenter, poleAndAxis
 from source.tools.IsolateClicker import IsolateClicker, IsolateSession, Proposal, SKIP_SCORE
@@ -337,6 +337,14 @@ class SeedTimepoint(IsolateClicker):
             session.source_id = None
             session.transform = None
             session.outlines = []
+
+    def keepReview(self):
+
+        super(SeedTimepoint, self).keepReview()
+        # those that were looked at are shown darker
+        if self.active:
+            self.drawMarkers()
+            self.updatePanel()
 
     def reviewData(self, session):
 
@@ -846,11 +854,8 @@ class SeedTimepoint(IsolateClicker):
             if left < len(dead):
                 text += ": {:d} to look at, the darker ones have been".format(left)
             text += "<br/>If one is alive, SHIFT + drag across it and Run</p>"
-            begun = session.dead.current is not None
-            actions.append(("Next dead" if begun and left else "Look at the dead" + ("" if left else " again"),
-                            self.nextDead if left else self.deadAgain))
-            if begun:
-                actions.append(("Previous dead", self.lastDead))
+            if left:
+                actions.append(("Look at the dead", self.lookAtDead))
 
         if session.fitting:
             text += "<p>Fit the outlines with the handles, or try the automatic fit.</p>"
@@ -1109,75 +1114,8 @@ class SeedTimepoint(IsolateClicker):
         right, bottom = contour.max(axis=0)
         return (top, left, right - left, bottom - top)
 
-    def deadInSight(self, outline):
-        return inSight(self.viewerplus, self.deadBox(outline))
-
-    def nextDead(self):
-        """
-        Show the next colony that seems dead. If the view has left the one being looked at, it comes back to it.
-        """
-        session = self.session()
-        outline = session.dead.advance(session.deadOutlines(), self.deadInSight)
-        self.keepReview()
-        if outline is None:
-            self.viewerplus.showWarning("All those that seem dead have been looked at")
-        else:
-            self.viewerplus.showBox(self.deadBox(outline))
-        self.drawMarkers()
-        self.updatePanel()
-
-    def lastDead(self):
-        """
-        Back to the one looked at before. Returns False if there is none.
-        """
-        session = self.session()
-        outline = session.dead.back(session.deadOutlines())
-        if outline is None:
-            return False
-        self.keepReview()
-        self.viewerplus.showBox(self.deadBox(outline))
-        self.drawMarkers()
-        self.updatePanel()
-        return True
-
-    def deadAgain(self):
-
-        self.session().dead.restart()
-        self.nextDead()
-
-    def lookingAtDead(self):
-        """
-        Whether the view is on a dead colony being looked at.
-        """
-        session = self.session()
-        if not self.active or not self.hasOutlines():
-            return False
-        current = next((o for o in session.deadOutlines() if o.id == session.dead.current), None)
-        return current is not None and self.deadInSight(current)
-
-    def deadLeft(self):
-        session = self.session()
-        return len(session.dead.left(session.deadOutlines())) if self.active and self.hasOutlines() else 0
-
-    def canReview(self):
-        return super(SeedTimepoint, self).canReview() or self.deadLeft() > 0
-
-    def reviewing(self):
-        return super(SeedTimepoint, self).reviewing() or self.lookingAtDead()
-
-    def reviewNext(self):
-        """
-        The regions first, then the dead, unless one of these is being looked at.
-        """
-        if self.deadLeft() and (self.lookingAtDead() or not self.regionsToReview()):
-            self.nextDead()
-        else:
-            super(SeedTimepoint, self).reviewNext()
-
-    def reviewBack(self):
-        if self.lookingAtDead():
-            return self.lastDead()
-        return super(SeedTimepoint, self).reviewBack()
+    def lookAtDead(self):
+        self.viewerplus.review.start(DEAD_ONES)
 
 
 def insideIsolate(isolate, point):

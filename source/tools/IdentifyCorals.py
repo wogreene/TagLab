@@ -37,7 +37,7 @@ from source.CoralIdentifier import BALANCE_OUTLINES, FIT_LEAST_MM, FIT_MARGIN, M
     thresholdFor
 from source.Image import Image
 from source.Label import Label
-from source.ReviewQueue import ReviewQueue, inSight, isAt, placeOf, store, stored
+from source.ReviewQueue import CLASSES, ReviewQueue, isAt, placeOf, store, stored
 from source.genutils import qimageToNumpyArray
 from source.tools.Tool import Tool
 
@@ -269,7 +269,6 @@ class IdentifyCorals(Tool):
 
         self.active = False
         self.worker = None
-        self.reviewed = None       # the region being reviewed
         self.show_help = False
         self.resetRun()
 
@@ -292,7 +291,7 @@ class IdentifyCorals(Tool):
 
         message = "<p><i>Identify the corals that are outlined</i></p>"
         message += "<p>Outlines it is sure of get a class. The others are left to you:<br/>\
-                    <b>Review</b> shows them one by one, with the likeliest classes to choose from.</p>"
+                    <b>Review</b> (V) shows them one by one, with the likeliest classes to choose from,<br/>and any tool can be used meanwhile, to edit their outlines for example.</p>"
         message += "<p>It learns from the outlines of this map that have a class: give one to some<br/>\
                     of those left (20 help a lot) and <b>identify again</b>.</p>"
         message += "<p>Trained on corals of the Caribbean.</p>"
@@ -353,7 +352,6 @@ class IdentifyCorals(Tool):
     def deactivate(self):
 
         self.cancelRun()
-        self.reviewed = None
         self.active = False
         self.viewerplus.clearMessage()
 
@@ -362,11 +360,9 @@ class IdentifyCorals(Tool):
 
     def imageClosing(self):
         self.cancelRun()
-        self.reviewed = None
 
     def imageChanged(self, image=None):
 
-        self.reviewed = None
         if self.active:
             self.updatePanel()
 
@@ -378,7 +374,7 @@ class IdentifyCorals(Tool):
 
     def selectionChanged(self):
 
-        if self.active and not self.isRunning() and self.reviewed is None and self.scope() == SELECTED:
+        if self.active and not self.isRunning() and self.scope() == SELECTED:
             self.refresh.start()
 
     def quitting(self):
@@ -503,9 +499,6 @@ class IdentifyCorals(Tool):
                  actions=[("Add the Caribbean corals", self.addDictionary), ("Move", self.movePanel)])
             return
 
-        if self.reviewed is not None and self.showReview():
-            return
-
         targets, learnable = self.targets(), len(self.learnable())
         review = self.regionsToReview()
         learning = self.learns() and learnable >= TUNE_LEAST
@@ -529,7 +522,7 @@ class IdentifyCorals(Tool):
             actions.append(("Identify again" if last is not None else "Identify", self.apply))
         if review:
             begun = self.queue().current is not None
-            actions.append(("{:s} ({:d})".format("Continue review" if begun else "Review", len(review)), self.reviewNext))
+            actions.append(("{:s} ({:d})".format("Continue review" if begun else "Review", len(review)), self.review))
         actions.append(("Options", self.chooseOptions))
         actions.append(("Hide help" if self.show_help else "Help", self.toggleHelp))
         actions.append(("Move", self.movePanel))
@@ -617,7 +610,6 @@ class IdentifyCorals(Tool):
             self.viewerplus.showWarning("There are no outlines to identify")
             return
 
-        self.reviewed = None
         self.resetRun()
         self.run_targets = targets
         if self.learns():
@@ -874,87 +866,22 @@ class IdentifyCorals(Tool):
             return []
         return self.queue().present([blob for blob in self.blobs() if blob.class_name in UNKNOWN])
 
-    def inSight(self, item):
-        return inSight(self.viewerplus, item.bbox)
-
-    def reviewing(self):
+    def review(self):
         """
-        Whether the view is on the region being reviewed.
+        Go over the outlines that were left, with any tool.
         """
-        if self.viewerplus.image is None or self.isRunning():
-            return False
-        current = next((blob for blob in self.blobs() if blob.id == self.queue().current), None)
-        return current is not None and self.inSight(current)
+        self.viewerplus.review.start(CLASSES)
 
-    def canReview(self):
-        return not self.isRunning() and len(self.regionsToReview()) > 0
-
-    def reviewNext(self):
+    def passGuesses(self, pieces):
         """
-        Show the next outline that was left. Those passed over come back at the end. If the view has left the one
-        being reviewed, it comes back to it.
+        The pieces of a region, as (region, piece), have its guesses.
         """
-        if self.isRunning() or self.viewerplus.image is None:
-            return
-        blob = self.queue().advance(self.regionsToReview(), self.inSight, again=True)
-        if blob is None:
-            self.reviewed = None
-            self.viewerplus.showWarning("There is nothing left to review")
-            self.updatePanel()
-            return
-        self.keep()
-        self.show(blob)
-
-    def reviewBack(self):
-        """
-        Back to the region before, which may have been given a class. Returns False if there is none.
-        """
-        if self.isRunning() or self.viewerplus.image is None:
-            return False
-        queue = self.queue()
-        blob = queue.back(queue.present(self.blobs()))
-        if blob is None:
-            return False
-        self.keep()
-        self.show(blob)
-        return True
-
-    def show(self, blob):
-
-        self.reviewed = blob
-        self.viewerplus.resetSelection()
-        self.viewerplus.addToSelectedList(blob)
-        self.viewerplus.showRegion(blob)
-        self.updatePanel()
-
-    def showReview(self):
-        """
-        The panel for the region being reviewed. Returns False if there is none any more.
-        """
-        blob = self.reviewed
-        if not any(b is blob for b in self.blobs()):
-            # its border may have been edited, which makes another of it
-            blob = next((b for b in self.queue().present(self.blobs()) if b.id == blob.id), None)
-            self.reviewed = blob
-            if blob is None:
-                return False
-
-        choices = self.choices(blob)
-        text = "<p><b>Region {:d}</b>, {:d} to review".format(blob.id, len(self.regionsToReview()))
-        if blob.class_name not in UNKNOWN:
-            text += "<br/>It is now {:s}".format(blob.class_name)
-        for name, chance in choices:
-            text += "<br/>{:s}{:s}".format(name, " {:.0f}%".format(100 * chance))
-        text += "</p><p>Choose one, or any other from the labels. V: next, SHIFT + V: back.</p>"
-
-        actions = [(class_code(name), lambda n=name: self.choose(n)) for name, _ in choices]
-        actions.append(("Next (V)", self.reviewNext))
-        if self.queue().current is not None:
-            actions.append(("Previous", self.reviewBack))
-        actions.append(("Stop", self.stopReview))
-        actions.append(("Move", self.movePanel))
-        self.viewerplus.showMessage(self.panelText(text, False), actions=actions)
-        return True
+        guesses = dict(stored(self.viewerplus.image, TAG).get("guesses", {}))
+        for old, new in pieces:
+            kept = guesses.get(str(old.id))
+            if kept:
+                guesses[str(new.id)] = placeOf(new) + [kept[2]]
+        self.keep(guesses=guesses)
 
     def choices(self, blob):
         """
@@ -969,19 +896,3 @@ class IdentifyCorals(Tool):
             if genus in labels and labels[genus] not in [name for name, _ in choices]:
                 choices.append((labels[genus], sum(p for name, p in guesses if genusClass(full[name]) == genus)))
         return choices
-
-    def choose(self, name):
-
-        blob = self.reviewed
-        if blob is None:
-            return
-        self.viewerplus.setBlobClass(blob, name)
-        self.viewerplus.saveUndo()
-        self.forgetGiven(blob)
-        self.reviewNext()
-
-    def stopReview(self):
-
-        self.reviewed = None
-        self.viewerplus.resetSelection()
-        self.updatePanel()

@@ -40,6 +40,7 @@ from source.Label import Label
 import source.Mask as Mask
 
 from source.QtImageViewer import QtImageViewer
+from source.QtReview import ReviewController
 from source.QtSweep import SweepController
 from source.QtToolMessagePanel import QtToolMessagePanel
 from source.QtToastMessage import QtToastMessage
@@ -253,6 +254,9 @@ class QtImageViewerPlus(QtImageViewer):
 
         # going over the map one cell at a time
         self.sweep = SweepController(self)
+
+        # going over what the tools have put up for review
+        self.review = ReviewController(self)
 
         self.undo_data = Undo()
 
@@ -538,6 +542,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.tools.tools["SEED"].imageClosing()
         self.tools.tools["IDENTIFY"].imageClosing()
         self.sweep.imageClosing()
+        self.review.imageClosing()
 
         # clear selection and undo
         self.selected_blobs = []
@@ -2247,7 +2252,12 @@ class QtImageViewerPlus(QtImageViewer):
 ###### UNDO STUFF #####
 
     def saveUndo(self):
+
+        before = self.undo_data.lastOperation()
         self.undo_data.saveUndo()
+        operation = self.undo_data.lastOperation()
+        if operation is not before:
+            self.review.regionsReplaced(operation)
 
     def undo(self):
 
@@ -2349,6 +2359,7 @@ class QtImageViewerPlus(QtImageViewer):
         self.updateViewer()
         self.updateMessagePanelPosition()
         self.sweep.panel.updatePosition()
+        self.review.panel.updatePosition()
         event.accept()
 
 
