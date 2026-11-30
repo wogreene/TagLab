@@ -2532,6 +2532,8 @@ class TagLab(QMainWindow):
                 self.setTool("MOVE")
 
         self.viewerplus2.hide()
+        if self.viewerplus2.review.active:
+            self.viewerplus2.review.stop()
 
         self.compare_panel.hide()
         self.data_panel.show()
@@ -3524,14 +3526,26 @@ class TagLab(QMainWindow):
         """
         viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
         if self.btnReview.isChecked():
-            if not viewer.review.start():
+            if viewer.image is None or not viewer.review.start():
                 self.btnReview.setChecked(False)
         else:
             for other in (self.viewerplus, self.viewerplus2):
                 other.review.stop()
 
+    def viewerUnderReview(self):
+        """
+        The viewer whose map is being reviewed, if any: with split screen the other one is there for reference.
+        """
+        return next((viewer for viewer in (self.viewerplus, self.viewerplus2) if viewer.review.active), None)
+
     @pyqtSlot()
     def reviewSwitched(self):
+
+        controller = self.sender()
+        if controller is not None and controller.active:
+            for other in (self.viewerplus, self.viewerplus2):
+                if other.review is not controller and other.review.active:
+                    other.review.stop()
 
         self.btnReview.setChecked(self.viewerplus.review.active or self.viewerplus2.review.active)
 
@@ -3539,7 +3553,9 @@ class TagLab(QMainWindow):
         """
         Go on with the review, or back, whatever tool is in use.
         """
-        viewer = self.activeviewer
+        viewer = self.viewerUnderReview()
+        if viewer is None:
+            viewer = self.activeviewer
         if viewer is None or viewer.image is None:
             return
         if not viewer.review.active:
@@ -3559,9 +3575,8 @@ class TagLab(QMainWindow):
             return
 
         blobs = list(view.selected_blobs)
-        if not blobs:
-            reviewed = view.review.region()
-            blobs = [reviewed] if view.review.active and reviewed is not None else []
+        if not blobs and view.review.active and view.review.region() is not None:
+            blobs = [view.review.region()]
         if not blobs:
             view.showWarning("Select the regions whose links are to be broken")
             return

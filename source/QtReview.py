@@ -179,8 +179,9 @@ class ReviewController(QObject):
         if shown is not None:
             self.shown = shown
         self.active = True
-        self.next()
+        # the other viewer lets go of its review first: only one map is reviewed at a time
         self.switched.emit()
+        self.next()
         return True
 
     def stop(self):
@@ -351,6 +352,8 @@ class ReviewController(QObject):
     def show(self, item):
 
         viewer = self.viewer
+        # what is done to the region from the keyboard is done here, wherever the last click was
+        viewer.activated.emit()
         viewer.resetSelection()
         if isinstance(item, Blob):
             viewer.addToSelectedList(item)
@@ -364,10 +367,23 @@ class ReviewController(QObject):
         blob = self.region()
         if blob is None or self.refuse():
             return
+        self.viewer.activated.emit()
         self.viewer.setBlobClass(blob, name)
         self.viewer.saveUndo()
         self.viewer.tools.tools["IDENTIFY"].forgetGiven(blob)
         self.next()
+
+    def breakLinks(self):
+        """
+        Break the links of the region, whatever is selected.
+        """
+        blob = self.region()
+        if blob is None:
+            return
+        self.viewer.activated.emit()
+        self.viewer.resetSelection()
+        self.viewer.addToSelectedList(blob)
+        self.breakRequested.emit()
 
     def chooseShown(self):
 
@@ -482,7 +498,7 @@ class ReviewController(QObject):
 
         actions.append(("Back (Shift+V)", self.back))
         if blob is not None and self.linked(blob):
-            actions.append(("Break links (L)", self.breakRequested.emit))
+            actions.append(("Break links (L)", self.breakLinks))
         actions.append(("Show...", self.chooseShown))
         actions.append(("Close", self.stop))
 
