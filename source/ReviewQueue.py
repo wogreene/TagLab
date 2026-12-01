@@ -30,7 +30,7 @@ METADATA_KEY = "taglab_review"
 ALL, OUTLINES, CLASSES, DEAD = "all", "outlines", "classes", "dead"
 
 # small corals are not shown larger than this
-MOST_ZOOM = 2.0
+MOST_ZOOM = 1.0
 
 # the view is off something when it is zoomed out more than this from where the review put it
 LEAST_ZOOM_SHARE = 0.25

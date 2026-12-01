@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-Eighty-eight commits made while annotating coral reef photomosaics at the Perry Institute for
+Ninety commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 88 besides merges, those for this document and for version numbers included |
-| **Diff** | +15837 / −1052 across 85 files against `aea51ca`, this document aside |
+| **Commits** | 90 besides merges, those for this document and for version numbers included |
+| **Diff** | +15841 / −1052 across 85 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` and `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -90,7 +90,7 @@ Each entry is labelled:
 | Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac` |
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
-| Guided sweep, and what has been looked at | DISCUSS | `14b5cc5` |
+| Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd` |
 | Colors adjusted as a map is shown | DISCUSS | `86339fe` |
 | Statistics report as a PDF | DISCUSS | `cb70294`, `1a86d54`, `24c1d35` |
 | Four-letter coral codes in the labels panel | DISCUSS | `7ac985c` |
@@ -458,7 +458,7 @@ takes away its own regions only. Entries carry a position as well as an id, beca
 The second commit takes the review out of the tools, of which one can be in use at a time: it has a
 button and a panel of its own, and draws from all of them. Outlines can so be edited as they are
 reviewed. It waits for an edit to be confirmed, and the pieces a region is broken into come next. Small
-corals are shown at 200% at most, and with split screen one map is reviewed, the other being there for
+corals are shown at 100% at most, and with split screen one map is reviewed, the other being there for
 reference.
 
 ---
@@ -547,7 +547,7 @@ own frame, and the region and point filters use it.
 
 ## Covering a map
 
-### A guided sweep, and what has been looked at — DISCUSS (`14b5cc5`)
+### A guided sweep, and what has been looked at — DISCUSS (`14b5cc5`, `23483bd`)
 
 The working area (rotated or not) or the whole map is divided into cells, gone through one by one, back
 and forth, while any tool is in use. `Tab` marks the cell done and moves on, `Shift+Tab` goes back.
