@@ -780,13 +780,17 @@ class TagLab(QMainWindow):
             viewer.review.breakRequested.connect(self.breakLinks)
 
         # TAB is only taken while a sweep is on: otherwise it goes from one field to the next, as usual
-        self.sweepNext = QShortcut(QKeySequence(Qt.Key_Tab), self)
-        self.sweepBack = QShortcut(QKeySequence(Qt.SHIFT + Qt.Key_Backtab), self)
-        self.sweepNext.activated.connect(lambda: self.sweepKey(False))
-        self.sweepBack.activated.connect(lambda: self.sweepKey(True))
-        for shortcut in (self.sweepNext, self.sweepBack):
+        # SHIFT + TAB is told to the shortcuts in one way or another, depending on the system (on a Mac it is not a
+        # "backtab"); when more than one of these match, one at a time is told so
+        self.sweep_shortcuts = []
+        for keys, backwards in ((Qt.Key_Tab, False), (Qt.SHIFT + Qt.Key_Tab, True), (Qt.SHIFT + Qt.Key_Backtab, True),
+                                (Qt.Key_Backtab, True)):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            for signal in (shortcut.activated, shortcut.activatedAmbiguously):
+                signal.connect(lambda b=backwards: self.sweepKey(b))
             shortcut.setAutoRepeat(False)
             shortcut.setEnabled(False)
+            self.sweep_shortcuts.append(shortcut)
 
         # resetting the tools unloads their networks, which are then loaded again on the chosen device
         self.settings_widget.general_settings.useGpuChanged[bool].connect(lambda _: self.viewerplus.tools.resetTools())
@@ -3468,8 +3472,8 @@ class TagLab(QMainWindow):
             for other in (self.viewerplus, self.viewerplus2):
                 other.sweep.stop()
 
-        self.sweepNext.setEnabled(on)
-        self.sweepBack.setEnabled(on)
+        for shortcut in self.sweep_shortcuts:
+            shortcut.setEnabled(on)
         self.updateSweepPreview()
 
     @pyqtSlot()
