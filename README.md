@@ -1,6 +1,6 @@
 # TagLab: an image segmentation tool oriented to marine data analysis
 
-| &nbsp; [Software Requirements](#software-requirements) &nbsp; | &nbsp; [Install](#installing-taglab) &nbsp; | &nbsp; [Update](#updating-taglab) &nbsp; | &nbsp; [Citation](#citation) &nbsp; |
+| &nbsp; [Time Benchmark](#time-benchmark) &nbsp; | &nbsp; [Software Requirements](#software-requirements) &nbsp; | &nbsp; [Install](#installing-taglab) &nbsp; | &nbsp; [Update](#updating-taglab) &nbsp; | &nbsp; [Citation](#citation) &nbsp; |
 
 TagLab was developed to assist with the annotation and extraction of statistical data from ortho-maps of benthic communities. The tool features various AI segmentation networks specifically trained for agnostic recognition (focused solely on contours) and semantic recognition (which also considers species) of corals. TagLab is an ongoing project of the [Visual Computing Lab](http://vcg.isti.cnr.it/).  
 
@@ -30,6 +30,36 @@ accomplished through the following steps:
 TagLab has many resources for image data management and analysis, including the ability to track changes among time 
 points. For additional information, please visit the official TagLab website and documentation 
 [page](https://taglab.isti.cnr.it/).
+
+## Time Benchmark
+
+These tools can be used together to outline and identify every coral on a plot:
+
+- **Isolate Clicker:** you click once on each colony, and it outlines them all in one batch.
+- **Guided Sweep:** steps through the map tile by tile, so no part of the plot is missed.
+- **Positive-Negative Clicks:** fixes outlines during review.
+- **Identify Corals:** classifies every region, then you review its suggestions.
+
+This is how long a complete outline and identification of one plot took:
+
+| Plot | |
+|---|---|
+| Area | 89.13 m² |
+| Live coral cover | 8.82% |
+| Colonies | 498 |
+| Species | 14 |
+
+| Step | Who | Time |
+|---|---|---|
+| 1. Mark every colony with Isolate Clicker and Guided Sweep | Annotator | 25 min 52 s |
+| 2. Outline all marked colonies | TagLab | 2 min |
+| 3. Review and correct outlines (Positive-Negative Clicks) | Annotator | 15 min 18 s |
+| 4. Identify all corals | TagLab | < 1 min |
+| 5. Review the identifications and check everything | Annotator | 13 min 37 s |
+| **Total** | | **about 58 min** |
+
+That is about 55 minutes of the annotator's time and 3 minutes of the computer's: roughly 7 seconds per colony, or
+39 seconds per square metre.
 
 ## Software Requirements
 
