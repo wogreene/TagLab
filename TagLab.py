@@ -181,6 +181,16 @@ class MainWindow(QMainWindow):
         super(MainWindow, self).closeEvent(event)
 
 
+def connectOnce(signal, slot):
+    """
+    Connect a signal to a slot, unless it is connected to it already.
+    """
+    try:
+        signal.connect(slot, type=Qt.UniqueConnection)
+    except TypeError:
+        pass
+
+
 class TagLab(QMainWindow):
     
 
@@ -4724,16 +4734,15 @@ class TagLab(QMainWindow):
 
         # viewerplus
         # NOTE: THIS IS DIRT but the only solution viable at the moment.
-        self.project.blobClassChangedByGenet.connect(self.viewerplus.updateBlobClass, type=Qt.UniqueConnection)
-        self.project.blobClassChangedByGenet.connect(self.viewerplus2.updateBlobClass, type=Qt.UniqueConnection)
+        # a connection that is there already is refused, and PyQt sometimes takes one to a new project for one to the
+        # project it replaces: that ended the loading of a project half way, saying it could not be loaded
         for viewer in (self.viewerplus, self.viewerplus2):
-            try:
-                self.project.blobClassChanged.connect(viewer.tools.tools["IDENTIFY"].classChanged, type=Qt.UniqueConnection)
-                self.project.blobClassChanged.connect(viewer.review.classChanged, type=Qt.UniqueConnection)
-                self.project.blobUpdated.connect(viewer.review.regionChanged, type=Qt.UniqueConnection)
-                self.project.correspTableChanged.connect(viewer.review.changed, type=Qt.UniqueConnection)
-            except TypeError:
-                pass
+            connectOnce(self.project.blobClassChangedByGenet, viewer.updateBlobClass)
+        for viewer in (self.viewerplus, self.viewerplus2):
+            connectOnce(self.project.blobClassChanged, viewer.tools.tools["IDENTIFY"].classChanged)
+            connectOnce(self.project.blobClassChanged, viewer.review.classChanged)
+            connectOnce(self.project.blobUpdated, viewer.review.regionChanged)
+            connectOnce(self.project.correspTableChanged, viewer.review.changed)
 
             try:
                 self.project.pointClassChanged.connect(viewer.updateAnnPointClass, type=Qt.UniqueConnection)
