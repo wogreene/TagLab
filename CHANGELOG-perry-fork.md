@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-Ninety commits made while annotating coral reef photomosaics at the Perry Institute for
+Ninety-three commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 90 besides merges, those for this document and for version numbers included |
-| **Diff** | +15841 / −1052 across 85 files against `aea51ca`, this document aside |
+| **Commits** | 93 besides merges, those for this document and for version numbers included |
+| **Diff** | +16282 / −1054 across 86 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` and `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -73,6 +73,7 @@ Each entry is labelled:
 | Second viewer stuck on Pan in split screen | ADOPT | `87e8477` |
 | Grid reappeared with its checkbox off | ADOPT | `6efa534` |
 | Maps of a closed project stayed in memory | ADOPT | `e5edfc3` |
+| Opening a project failed now and then | ADOPT | `79e9a4f` |
 | Changing many classes froze the window | ADOPT | `9c9762c` |
 | Labelling could not be undone | ADOPT | `d8c8249` |
 | AI tools on the GPU of Apple Silicon Macs | ADOPT | `69fe4d8` |
@@ -90,6 +91,7 @@ Each entry is labelled:
 | Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac` |
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
+| Classes, and links, from another timepoint | DISCUSS | `ef10d40` |
 | Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd` |
 | Colors adjusted as a map is shown | DISCUSS | `86339fe` |
 | Statistics report as a PDF | DISCUSS | `cb70294`, `1a86d54`, `24c1d35` |
@@ -492,6 +494,29 @@ Those left are reviewed one by one, with the likeliest classes as buttons, and t
 AI Suggestions. Matched and grouped regions share one class. A run is one step to undo. A map of 1,187
 regions takes about 50 s on an M4 Pro. The classes are ours: elsewhere it needs training on local data,
 and `models/coral_identifier.pth` (183 MB) is not in the repository.
+
+### Classes, and links, from another timepoint — DISCUSS (`ef10d40`)
+
+The colonies of an earlier map say what most regions of a later one are, once it is known which is which. A
+region is linked with a colony that it lies mostly on, or that lies mostly on it (30% of either); one on none,
+with the nearest within 2 cm, if it lies mostly along the old outline and the colony has lost tissue, which is
+what partial mortality leaves. What misalignment is left is found by correlating images of the regions of
+the two maps. The links are stored as matches.
+
+A linked region takes the class of its colony unless the network gives that class less than 2%; then it is
+left to the user. The other regions are identified with the mix of classes of the earlier map as a prior
+(to the power 0.5).
+
+| Held-out sites | |
+|---|---|
+| Unlinked: filled in at the default threshold, without and with the prior | 62% → 74%, 96% right |
+| Linked: right classes questioned / classes of another genus caught | 4% / 86% |
+| DCYL 2022 → 2025, working area: regions linked, given the class of 2022 | 510 and 498 of 683 |
+| ...of which the network's own first guess agrees | 93% |
+
+> **The links were not measured against links made by hand.** The hand-matched maps here are of branching
+> *Acropora*, broken into dozens of pieces tens of centimetres apart, some on maps 0.8 m out of
+> alignment, and one set matches groups of colonies with groups. Those near a colony were checked by eye.
 
 ### Changing the class of many regions froze the window — ADOPT (`9c9762c`)
 
@@ -989,6 +1014,13 @@ autosave, or starting after losing an unsaved one, offers to recover it. Project
 beside and moved into place, so that a failed write leaves the old one whole. The autosave is written
 only when there are unsaved changes and removed when there are none.
 
+### Opening a project failed now and then — ADOPT (`79e9a4f`)
+
+**Upstream:** `connectProject` connects `blobClassChangedByGenet` to the viewers with `UniqueConnection` and no
+guard. PyQt now and then takes the connection to a new project for the one to the project it replaces, and
+raises: the loading stops half way with "Could not load the file", and the panels are left connected to
+nothing. Two runs in four of a test did. It is let be when it is there.
+
 ### The maps of a closed project stayed in memory — ADOPT (`e5edfc3`)
 
 Opening another project kept the decoded maps of the one before until TagLab was closed. They are now
@@ -1105,7 +1137,7 @@ leftovers. It also drops the `distutils` import, which is gone in Python 3.12.
 Each commit is self-contained with its reasoning and measurements in the message, so individual
 changes can mostly be cherry-picked without taking the rest. The tools that share code have to be taken
 in order: `69fe4d8`, `cfe093e`, `4c2944b`, `461747e`, `8e00a1c`, `65e4fb3`,
-`ee644cd`, `a9c6462`.
+`ee644cd`, `a9c6462`, `ef10d40`.
 
 ```bash
 git remote add perry https://github.com/wogreene/TagLab.git
