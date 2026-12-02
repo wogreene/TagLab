@@ -6239,7 +6239,7 @@ class TagLab(QMainWindow):
             box.exec()
             return
 
-        self.export_widget = QtExportAnnAsTable(self)
+        self.export_widget = QtExportAnnAsTable(self, self.project.working_area is not None)
         self.export_widget.setWindowModality(Qt.NonModal)
         self.export_widget.show()
         self.export_widget.mode[str].connect(self.exportTableMode)
@@ -6253,7 +6253,9 @@ class TagLab(QMainWindow):
         filename, _ = QFileDialog.getSaveFileName(self, "Output file", self.activeviewer.image.name + ".csv", filters)
         imagename = os.path.basename(self.activeviewer.channel.filename)
         if filename:
-            self.activeviewer.annotations.export_data_table(self.project, self.activeviewer.image, imagename, filename, choice)
+            touching = self.export_widget is not None and self.export_widget.touching()
+            self.activeviewer.annotations.export_data_table(self.project, self.activeviewer.image, imagename, filename, choice,
+                                                            touching)
 
             if self.export_widget is not None:
                 msgBox = QMessageBox(self.export_widget)

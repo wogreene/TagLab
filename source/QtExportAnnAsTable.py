@@ -19,10 +19,10 @@
 
 import os
 
-from PyQt5.QtCore import Qt, pyqtSlot, pyqtSignal
+from PyQt5.QtCore import Qt, QSettings, pyqtSlot, pyqtSignal
 from PyQt5.QtGui import QImage, QPixmap, QIcon, qRgb, qRed, qGreen, qBlue
 from PyQt5.QtWidgets import QWidget, QCheckBox, QFileDialog, QComboBox, QSizePolicy, QLineEdit, QLabel, QPushButton, \
-    QHBoxLayout, QVBoxLayout,  QRadioButton, QLayout
+    QHBoxLayout, QVBoxLayout,  QRadioButton, QLayout, QButtonGroup
 
 
 class QtExportAnnAsTable(QWidget):
@@ -30,7 +30,7 @@ class QtExportAnnAsTable(QWidget):
     closewidget = pyqtSignal()
     mode = pyqtSignal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, working_area=False):
         super(QtExportAnnAsTable, self).__init__(parent)
 
         self.setStyleSheet("background-color: rgb(40,40,40); color: white")
@@ -59,6 +59,24 @@ class QtExportAnnAsTable(QWidget):
         # self.radiobtn.toggled.connect(self.onClicked)
         layout.addWidget(self.radiobtnB)
 
+        # with a working area: the regions all in it, or also those across its border
+        self.radiobtnInside = QRadioButton('Regions all inside the working area')
+        self.radiobtnTouching = QRadioButton('Regions with any part inside the working area')
+        # a group of their own, or they would take the place of the choice of the annotations
+        self.area_group = QButtonGroup(self)
+        self.area_group.addButton(self.radiobtnInside)
+        self.area_group.addButton(self.radiobtnTouching)
+        touching = QSettings("VCLAB", "TagLab").value("export-table-touching", defaultValue=False, type=bool)
+        (self.radiobtnTouching if touching else self.radiobtnInside).setChecked(True)
+        if working_area:
+            layout.addSpacing(8)
+            layout.addWidget(QLabel('Which regions of the working area?'))
+            layout.addWidget(self.radiobtnInside)
+            layout.addWidget(self.radiobtnTouching)
+        else:
+            self.radiobtnInside.hide()
+            self.radiobtnTouching.hide()
+
 
         buttons_layout = QHBoxLayout()
         self.btnOk = QPushButton("OK")
@@ -78,8 +96,12 @@ class QtExportAnnAsTable(QWidget):
         self.setWindowFlags(Qt.Window | Qt.CustomizeWindowHint | Qt.WindowCloseButtonHint | Qt.WindowTitleHint | Qt.WindowStaysOnTopHint)
 
 
+    def touching(self):
+        return self.radiobtnTouching.isChecked()
+
     def exportUsingMode(self):
 
+        QSettings("VCLAB", "TagLab").setValue("export-table-touching", self.touching())
         if self.radiobtnR.isChecked():
            mode = self.radiobtnR.mode
            self.mode.emit(mode)

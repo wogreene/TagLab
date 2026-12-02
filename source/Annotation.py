@@ -767,6 +767,28 @@ class Annotation(object):
 
         return inner_blobs
 
+    def calculate_touching_blobs(self, working_area, angle=0.0):
+        """
+        The regions that have some of their area in the working area, which may lie at an angle.
+        """
+        found = []
+        for blob in self.seg_blobs:
+            top, left, width, height = [int(v) for v in blob.bbox]
+            xs = [left, left + width, left + width, left]
+            ys = [top, top, top + height, top + height]
+            if genutils.workingAreaContains(working_area, angle, xs, ys).all():
+                found.append(blob)
+                continue
+            if not genutils.workingAreaTouches(working_area, angle, blob.bbox):
+                continue
+            # only part of its box is in the area: is any of the region?
+            area = np.zeros((height, width), np.uint8)
+            corners = genutils.workingAreaCorners(working_area, angle) - [left, top]
+            fillPoly(area, [np.round(corners).astype(np.int32)], 1)
+            if (area.astype(bool) & blob.getMask().astype(bool)).any():
+                found.append(blob)
+        return found
+
     def calculate_inner_intersecting_blobs(self, working_area, angle=0.0):
         """
         This consider only blobs inside or intersecting the working area"
@@ -875,7 +897,11 @@ class Annotation(object):
 
         return created_blobs
 
-    def export_data_table(self, project, image, imagename, filename, choice):
+    def export_data_table(self, project, image, imagename, filename, choice, touching=False):
+        """
+        :param touching: with a working area, the regions that have some of their area in it, rather than those that are
+                         all in it
+        """
 
         working_area = project.working_area
         scale_factor = image.pixelSize()
@@ -894,7 +920,10 @@ class Annotation(object):
         else:
             # only blobs and points inside the working area are considered
             angle = getattr(project, "working_area_angle", 0.0)
-            self.blobs = self.calculate_inner_blobs(working_area, angle)
+            if touching:
+                self.blobs = self.calculate_touching_blobs(working_area, angle)
+            else:
+                self.blobs = self.calculate_inner_blobs(working_area, angle)
             self.annpoints = self.calculate_inner_points(working_area, angle)
 
         visible_blobs = []
