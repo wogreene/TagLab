@@ -37,7 +37,10 @@ from source.CoralIdentifier import BALANCE_OUTLINES, FIT_LEAST_MM, FIT_MARGIN, M
     thresholdFor
 from source.Image import Image
 from source.Label import Label
+from source.Links import family
+from source.RegionTransfer import find_table, link_orientation, pixel_matrix
 from source.ReviewQueue import CLASSES, ReviewQueue, isAt, placeOf, store, stored
+from source.TimepointLinks import OldRegion, classFromLinks, findLinks, globalShift
 from source.genutils import qimageToNumpyArray
 from source.tools.Tool import Tool
 
@@ -61,6 +64,16 @@ TAG = "IDENTIFY"
 
 # how many guesses are kept for an outline
 GUESSES_KEPT = 4
+
+# the classes of another timepoint: how much the mix of them weighs on the guesses, and how unlikely to the network the
+# class of the colony a region is linked with must be for it to be left to the user. On sites it had never seen, the first
+# filled in 74% at 96% right instead of 62%; the second questioned 4% of the right classes and 86% of those of another
+# genus.
+PRIOR_WEIGHT = 0.5
+DOUBT = 0.02
+
+# a timepoint has to have this many regions with a class to be of use
+LEAST_CLASSES = 10
 
 # the dictionary the classes come from
 DICTIONARY = os.path.join("dictionaries", "carribean_corals.json")
@@ -93,7 +106,8 @@ class QtIdentifyDialog(QDialog):
     What to identify, and how sure to be.
     """
 
-    def __init__(self, parent, levels, tuned_levels, threshold, scope, use_genus, learn, learnable):
+    def __init__(self, parent, levels, tuned_levels, threshold, scope, use_genus, learn, learnable, timepoints=(),
+                 earlier=None, link=True):
         super(QtIdentifyDialog, self).__init__(parent)
 
         self.setWindowTitle("Identify Corals")
@@ -120,8 +134,25 @@ class QtIdentifyDialog(QDialog):
         self.check_learn.setToolTip("Even 20 make it a good deal better at the corals, and the light, of this map.\n"
                                     "Those it has given a class to itself are not learnt from.")
 
+        self.combo_earlier = QComboBox()
+        self.combo_earlier.addItem("None", None)
+        for image, classified in timepoints:
+            self.combo_earlier.addItem("{:s} ({:d} regions with a class)".format(image.name, classified), image.id)
+        index = self.combo_earlier.findData(earlier)
+        self.combo_earlier.setCurrentIndex(max(0, index))
+        self.combo_earlier.setToolTip("Regions on, or next to, a colony of that timepoint take its class, unless the "
+                                      "network is sure it is something else;\nthe others are identified knowing which "
+                                      "corals are common there.")
+        self.check_link = QCheckBox("Link the regions to those colonies")
+        self.check_link.setChecked(link)
+        self.check_link.setToolTip("Regions that are on one of its colonies, or near enough to be what is left of it, "
+                                   "are matched with it.")
+        self.combo_earlier.currentIndexChanged.connect(self.updateEarlier)
+
         form = QFormLayout()
         form.addRow("Outlines:", self.combo_scope)
+        form.addRow("Classes of another timepoint:", self.combo_earlier)
+        form.addRow("", self.check_link)
         form.addRow("Confidence needed:", self.slider)
         form.addRow("", self.label_threshold)
         form.addRow("", self.label_expected)
@@ -140,6 +171,16 @@ class QtIdentifyDialog(QDialog):
         self.slider.valueChanged.connect(self.updateExpected)
         self.check_learn.stateChanged.connect(self.updateExpected)
         self.updateExpected()
+        self.updateEarlier()
+
+    def updateEarlier(self, _=None):
+        self.check_link.setEnabled(self.earlier() is not None)
+
+    def earlier(self):
+        return self.combo_earlier.currentData()
+
+    def link(self):
+        return self.check_link.isChecked()
 
     def updateExpected(self, _=None):
 
@@ -246,6 +287,15 @@ class Judge(object):
 
     species = CoralIdentifier.species
     answer = CoralIdentifier.answer
+    targets = CoralIdentifier.targets
+
+    def chanceOf(self, probabilities, name):
+        """
+        How likely a class is, by the probabilities; that of its species together if it is a genus. None if the network
+        does not know of it.
+        """
+        row = self.targets([name])[0]
+        return float((probabilities * row).sum()) if row.any() else None
 
 
 class IdentifyCorals(Tool):
@@ -320,6 +370,124 @@ class IdentifyCorals(Tool):
 
     def learns(self):
         return self.settings().value("identify-learn", defaultValue=True, type=bool)
+
+    # ------------------------------------------------------------------ another timepoint
+
+    def timepoints(self):
+        """
+        The other maps of the project with enough regions that have a class, the latest first, with how many.
+        """
+        image = self.viewerplus.image
+        found = []
+        for other in self.viewerplus.project.images:
+            if other is image:
+                continue
+            classified = sum(1 for blob in other.annotations.seg_blobs if blob.class_name not in UNKNOWN)
+            if classified >= LEAST_CLASSES:
+                found.append((other, classified))
+        return sorted(found, key=lambda item: str(item[0].acquisition_date), reverse=True)
+
+    def earlierImage(self):
+        """
+        The timepoint whose classes are used: the one chosen, or by default the latest before this one.
+        """
+        image = self.viewerplus.image
+        if image is None:
+            return None
+        chosen = stored(image, TAG).get("earlier")
+        timepoints = [other for other, _ in self.timepoints()]
+        if chosen is not None:
+            return next((other for other in timepoints if other.id == chosen), None)
+        before = [other for other in timepoints
+                  if other.acquisition_date and image.acquisition_date and str(other.acquisition_date) < str(image.acquisition_date)]
+        return before[0] if before else None
+
+    def linksRegions(self):
+        return bool(stored(self.viewerplus.image, TAG).get("link", True))
+
+    def linksTo(self, source, targets):
+        """
+        The links of the regions to the colonies of another timepoint, as {id of the region: [Link]}. Those that are
+        matched with one of them already keep their matches, and are left out.
+        """
+        project, image = self.viewerplus.project, self.viewerplus.image
+        matrix = pixel_matrix(source, image)
+        if matrix is None:
+            return {}
+
+        table = find_table(project, source, image)
+        matched = set()
+        if table is not None:
+            mine, theirs = ("Blob2", "Blob1") if table.source is source else ("Blob1", "Blob2")
+            data = table.data
+            matched = set(int(i) for i in data[(data[mine] >= 0) & (data[theirs] >= 0)][mine])
+        targets = [blob for blob in targets if blob.id not in matched]
+        if not targets:
+            return {}
+
+        olds = [OldRegion(blob, matrix) for blob in source.annotations.seg_blobs]
+        boxes = np.array([blob.bbox for blob in targets], dtype=np.float64)
+        area = [int(boxes[:, 0].min()), int(boxes[:, 1].min()), int((boxes[:, 1] + boxes[:, 2]).max() - boxes[:, 1].min()),
+                int((boxes[:, 0] + boxes[:, 3]).max() - boxes[:, 0].min())]
+        dx, dy = globalShift(olds, targets, area, image.pixelSize())
+        if dx or dy:
+            matrix = np.array([[1.0, 0.0, dx], [0.0, 1.0, dy], [0.0, 0.0, 1.0]]) @ matrix
+            olds = [OldRegion(blob, matrix) for blob in source.annotations.seg_blobs]
+
+        links = {}
+        for link in findLinks(olds, targets, image.pixelSize()):
+            links.setdefault(link.new.id, []).append(link)
+        return links
+
+    def storeLinks(self, source, links):
+        """
+        Match the regions with the colonies they are linked with. A colony and the regions it is linked with, and those
+        they were matched with already, are matched all together.
+        """
+        viewer, project, image = self.viewerplus, self.viewerplus.project, self.viewerplus.image
+        table = find_table(project, source, image)
+        if table is None:
+            first, second = link_orientation(project, source, image)
+            table = project.createCorrespondencesTable(project.images.index(first), project.images.index(second))
+        snapshot = project.matchSnapshot(image)
+        forward = table.source is source
+
+        parent = {}
+
+        def root(node):
+            while parent.setdefault(node, node) != node:
+                node = parent[node]
+            return node
+
+        def join(a, b):
+            parent[root(a)] = root(b)
+
+        for found in links.values():
+            for link in found:
+                join(("old", link.old.id), ("new", link.new.id))
+        data = table.data
+        old_column, new_column = ("Blob1", "Blob2") if forward else ("Blob2", "Blob1")
+        nodes = set(parent)
+        for i, j in zip(data[old_column], data[new_column]):
+            if i >= 0 and j >= 0 and (("old", int(i)) in nodes or ("new", int(j)) in nodes):
+                join(("old", int(i)), ("new", int(j)))
+
+        groups = {}
+        for node in list(parent):
+            groups.setdefault(root(node), []).append(node)
+        for members in groups.values():
+            olds = [source.annotations.blobById(i) for kind, i in members if kind == "old"]
+            news = [image.annotations.blobById(i) for kind, i in members if kind == "new"]
+            olds, news = [b for b in olds if b is not None], [b for b in news if b is not None]
+            if olds and news:
+                if forward:
+                    table.set(olds, news)
+                else:
+                    table.set(news, olds)
+
+        for change in project.matchChanges(snapshot):
+            viewer.undo_data.setMatches(*change)
+        project.correspTableChanged.emit()
 
     def readLevels(self):
         """
@@ -510,7 +678,11 @@ class IdentifyCorals(Tool):
                                                  what[self.scope()])
         if learning:
             text += ", {:d} on this map to learn from".format(learnable)
-        text += "<br/>Confidence needed: {:.0f}%</p>".format(100 * threshold)
+        text += "<br/>Confidence needed: {:.0f}%".format(100 * threshold)
+        earlier = self.earlierImage()
+        if earlier is not None:
+            text += "<br/>With the classes of {:s}{:s}".format(earlier.name, ", linking" if self.linksRegions() else "")
+        text += "</p>"
         last = stored(self.viewerplus.image, TAG).get("last")
         if last is not None:
             text += "<p>{:s}</p>".format(last)
@@ -556,10 +728,13 @@ class IdentifyCorals(Tool):
         learnable = len(self.learnable())
         learning = self.learns() and learnable >= TUNE_LEAST
         threshold = self.threshold(self.currentLevels(learning))
+        earlier = self.earlierImage()
         dialog = QtIdentifyDialog(self.viewerplus, IdentifyCorals.levels, IdentifyCorals.tuned_levels, threshold,
-                                  self.scope(), self.useGenus(), self.learns(), learnable)
+                                  self.scope(), self.useGenus(), self.learns(), learnable, self.timepoints(),
+                                  earlier.id if earlier is not None else None, self.linksRegions())
         if dialog.exec_() != QDialog.Accepted:
             return
+        self.keep(earlier=dialog.earlier() if dialog.earlier() is not None else "", link=dialog.link())
 
         settings = self.settings()
         if abs(dialog.threshold() - threshold) > 0.005:
@@ -763,6 +938,22 @@ class IdentifyCorals(Tool):
         threshold = self.threshold(judge.levels)
         labels = self.names()
 
+        # another timepoint: what the regions are linked with there, and which corals are common there
+        source = self.earlierImage()
+        links, prior = {}, None
+        if source is not None:
+            QApplication.processEvents()
+            links = self.linksTo(source, [blob for blob, _ in outlines])
+            if self.linksRegions() and links:
+                self.storeLinks(source, links)
+            full = {label: name for name, label in labels.items()}
+            known = [full.get(blob.class_name, blob.class_name) for blob in source.annotations.seg_blobs
+                     if blob.class_name not in UNKNOWN]
+            counts = judge.targets(known)
+            counts = (counts / np.maximum(counts.sum(axis=1, keepdims=True), 1)).sum(axis=0) + 1.0
+            prior = (counts / counts.sum()) ** PRIOR_WEIGHT
+        linked_class = {blob_id: classFromLinks(found) for blob_id, found in links.items()}
+
         # pieces of one coral, on this map and on others, are of one class
         project.updateGenets()
         relatives = {}
@@ -775,7 +966,8 @@ class IdentifyCorals(Tool):
         # what is kept of the runs before, without the regions that are gone
         ids = set(str(blob.id) for blob in viewer.annotations.seg_blobs)
         kept = {key: value for key, value in stored(image, TAG).get("guesses", {}).items() if key in ids}
-        given, left, matched, as_genus = {}, [], 0, 0
+        given, left, matched, as_genus, doubted = {}, [], 0, 0, 0
+        full = {label: name for name, label in labels.items()}
         genera = [label for name, label in labels.items() if isGenus(name)]
         decided = []
         for blob, p in outlines:
@@ -786,6 +978,11 @@ class IdentifyCorals(Tool):
             if len(together) > 1:
                 p = np.exp(np.mean(np.log(np.maximum(together, 1e-6)), axis=0))
                 p = p / p.sum()
+            if prior is not None:
+                p = p * prior
+                p = p / p.sum()
+            if linked_class.get(blob.id) is not None:
+                names = {linked_class[blob.id]}
 
             answer = judge.answer(p, threshold, self.useGenus(), labels)
             guesses = [(labels[name], chance) for name, chance in answer.guesses if name in labels]
@@ -794,8 +991,14 @@ class IdentifyCorals(Tool):
             genus = answer.name is not None and answer.name in genera
             if len(names) == 1:
                 name = next(iter(names))
-                answer = Answer(name, 1.0, answer.guesses)
-                matched += 1
+                # the colony it is linked with says what it is, unless the network is sure it is not that
+                chance = judge.chanceOf(p, full.get(name, name))
+                if chance is not None and chance < DOUBT:
+                    answer = Answer(None, chance, answer.guesses)
+                    doubted += 1
+                else:
+                    answer = Answer(name, 1.0, answer.guesses)
+                    matched += 1
                 genus = False
             decided.append((blob, answer, genus))
 
@@ -826,10 +1029,14 @@ class IdentifyCorals(Tool):
         if as_genus:
             details.append("{:d} to genus".format(as_genus))
         if matched:
-            details.append("{:d} from their matches".format(matched))
+            details.append("{:d} from {:s}".format(matched, source.name if source is not None else "their matches"))
         if details:
             text += " (" + ", ".join(details) + ")"
         text += ", {:d} left to you".format(len(left))
+        if doubted:
+            text += " ({:d} unlike what they are linked with)".format(doubted)
+        if links and self.linksRegions():
+            text += ". {:d} linked to {:s}".format(len(links), source.name)
         if learnt:
             text += ". Learnt from {:d}".format(learnt)
         self.keep(guesses=kept, last=text)
@@ -895,4 +1102,13 @@ class IdentifyCorals(Tool):
             genus = genusClass(full[choices[0][0]])
             if genus in labels and labels[genus] not in [name for name, _ in choices]:
                 choices.append((labels[genus], sum(p for name, p in guesses if genusClass(full[name]) == genus)))
+
+        # what the colonies it is linked with on other maps are
+        image = self.viewerplus.image
+        for other_image, other in family(self.viewerplus.project, image, [blob]):
+            name = other.class_name
+            if other_image is not image and name not in UNKNOWN and name not in [n for n, _ in choices]:
+                chance = dict(guesses).get(name, 0.0)
+                choices.insert(0, (name, chance))
+                break
         return choices

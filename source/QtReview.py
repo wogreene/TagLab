@@ -535,9 +535,10 @@ class ReviewController(QObject):
             there = {}
             for image, b in tied:
                 if image is not self.viewer.image:
-                    there.setdefault(image.name, []).append(str(b.id))
+                    known = b.class_name not in ("Empty", "Unidentified_coral")
+                    there.setdefault(image.name, []).append(str(b.id) + (" " + class_code(b.class_name) if known else ""))
             parts = ["{:s} here".format(", ".join(here[:6]) + ("..." if len(here) > 6 else ""))] if here else []
-            parts += ["{:s} on {:s}".format(", ".join(ids[:4]) + ("..." if len(ids) > 4 else ""), name)
+            parts += ["{:s} on {:s}".format(", ".join(ids[:3]) + ("..." if len(ids) > 3 else ""), name)
                       for name, ids in there.items()]
             text += "<br/>Linked with " + "; ".join(parts)
         return text
