@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-Ninety-three commits made while annotating coral reef photomosaics at the Perry Institute for
+Ninety-five commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 93 besides merges, those for this document and for version numbers included |
-| **Diff** | +16282 / −1054 across 86 files against `aea51ca`, this document aside |
+| **Commits** | 95 besides merges, those for this document and for version numbers included |
+| **Diff** | +16341 / −1060 across 87 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` and `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -41,6 +41,7 @@ Each entry is labelled:
 | Clicks tool work area sized to hardware | ADOPT | `a40c4b9` |
 | CPU-path limits for machines without CUDA | ADOPT | `1174ab6` |
 | Whole-map point sampling excluding nodata | ADOPT | `99af0da` |
+| Data table: regions across the border of the working area | DISCUSS | `9aafaf1` |
 | Randomly placed, randomly angled working area | DISCUSS | `0cd7cd0`, `10a8047` |
 | Merging separated regions produced a broken one | ADOPT | `d49bd16` |
 | Grouping pieces of one colony | DISCUSS | `d9e15c4` |
@@ -582,6 +583,13 @@ map, and the map preview shows it.
 
 Apart from that, what has been in view, standing still, at a given zoom or more counts as looked at; the
 rest can be shaded and visited. That is written outside the project, since looking does not change it.
+
+### Regions across the border of the working area — DISCUSS (`9aafaf1`)
+
+**Upstream:** the data table export has the regions entirely inside the working area, by their box.
+
+It can have instead those with any part inside, judged on their outline and with the area at an angle. On
+one map 834 regions instead of 788. The area exported is that of the whole region.
 
 ---
 
