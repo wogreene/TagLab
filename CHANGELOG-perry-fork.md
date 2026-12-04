@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and three commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 100 besides merges, those for this document and for version numbers included |
-| **Diff** | +17656 / −1116 across 97 files against `aea51ca`, this document aside |
+| **Commits** | 103 besides merges, those for this document and for version numbers included |
+| **Diff** | +17768 / −1120 across 97 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` and `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -79,6 +79,7 @@ Each entry is labelled:
 | Labelling could not be undone | ADOPT | `d8c8249` |
 | Unmatching called the new regions dead | ADOPT | `dcabf79` |
 | AI tools on the GPU of Apple Silicon Macs | ADOPT | `69fe4d8` |
+| Surface area lost when the project closed | ADOPT | `e81bd16` |
 | Window and tools fit a laptop screen | ADOPT | `3fd8922`, `48b5ae3` |
 | Panel margins, scrollbars and tooltips | DISCUSS | `acbda7c`, `33fd44b`, `c04fb48` |
 | Negative clicks on a Mac trackpad | ADOPT | `10b47c7`, `48b5ae3` |
@@ -94,6 +95,7 @@ Each entry is labelled:
 | Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac` |
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
+| Median depth and height of colonies | DISCUSS | `e7d4be2` |
 | Classes, and links, from another timepoint | DISCUSS | `ef10d40` |
 | Automatic matching by nearness, flagged and reviewed | DISCUSS | `f8b7361` |
 | Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd` |
@@ -217,6 +219,30 @@ their edges.
 > from squared gradients, both an overhang above a colony and a dropoff below it produce large
 > factors, so clipping the top tail catches both. It is not exposed in the UI. If you adopt this, it
 > probably wants to be a setting.
+
+### Median depth and height of colonies — DISCUSS (`e7d4be2`)
+
+Calculate Surface Area also gives each region fully on the DEM its median depth, the median
+elevation with the sign changed, in m, and its height, its highest elevation less its lowest, in cm.
+Both are in the data table and shapefile exports and the information panel.
+
+The height leaves out the top and bottom 1% of the region's pixels (`HEIGHT_TRIM_PERCENTILE`). The
+plain highest and lowest are set by the few pixels of an outline that reach over a ledge: on one reef,
+33 of 45 colonies over 200 cm² came out taller than wide, against 2 with the trim, and a colony
+19 cm across went from 103 cm to 9.8 cm. On a slope the height includes the drop across the colony.
+
+> **A DEM has one height per point.** Small colonies on near-vertical faces still come out too tall,
+> up to a metre for a few cm², their surface area being 30 times their planar area. The depth is
+> relative to the datum of the DEM.
+
+### Surface area was lost when the project closed — ADOPT (`e81bd16`)
+
+**Upstream:** `Blob.toDict` does not write the surface area, so it has to be calculated again in each
+session before an export, and `copy()` carries it into an edited region, whose outline it no longer
+fits.
+
+It is saved with the depth and the height, for the regions measured only, and older projects read
+as unmeasured. Editing an outline, or copying it to another timepoint, clears all three.
 
 ---
 
