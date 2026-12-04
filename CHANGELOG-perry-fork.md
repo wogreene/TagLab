@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-Ninety-five commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 95 besides merges, those for this document and for version numbers included |
-| **Diff** | +16341 / −1060 across 87 files against `aea51ca`, this document aside |
+| **Commits** | 100 besides merges, those for this document and for version numbers included |
+| **Diff** | +17656 / −1116 across 97 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` and `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals and not in the repository |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -77,12 +77,14 @@ Each entry is labelled:
 | Opening a project failed now and then | ADOPT | `79e9a4f` |
 | Changing many classes froze the window | ADOPT | `9c9762c` |
 | Labelling could not be undone | ADOPT | `d8c8249` |
+| Unmatching called the new regions dead | ADOPT | `dcabf79` |
 | AI tools on the GPU of Apple Silicon Macs | ADOPT | `69fe4d8` |
 | Window and tools fit a laptop screen | ADOPT | `3fd8922`, `48b5ae3` |
 | Panel margins, scrollbars and tooltips | DISCUSS | `acbda7c`, `33fd44b`, `c04fb48` |
 | Negative clicks on a Mac trackpad | ADOPT | `10b47c7`, `48b5ae3` |
 | Delete key of a Mac | ADOPT | `c967959` |
 | Help window | ADOPT | `07b8dc4`, `744e8f4` |
+| How-to of a tool folds once it is used | DISCUSS | `8f265bb` |
 | Point marks and id labels follow the zoom | DISCUSS | `ddadf33` to `bebbbde` |
 | Clicks tool can break a region into several | DISCUSS | `cfe093e` |
 | Small new regions flagged | DISCUSS | `3c0f5c3`, `f81983f` |
@@ -93,6 +95,7 @@ Each entry is labelled:
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
 | Classes, and links, from another timepoint | DISCUSS | `ef10d40` |
+| Automatic matching by nearness, flagged and reviewed | DISCUSS | `f8b7361` |
 | Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd` |
 | Colors adjusted as a map is shown | DISCUSS | `86339fe` |
 | Statistics report as a PDF | DISCUSS | `cb70294`, `1a86d54`, `24c1d35` |
@@ -646,6 +649,34 @@ put right (a split of two becomes a plain match) and it is one step to undo.
 Also in this commit: a group shares its class where there are no matches, and a region edited with the
 clicks tool no longer loses its genet, which had cut it off until the genets were next worked out.
 
+### Automatic matching by nearness, flagged and reviewed — DISCUSS (`f8b7361`)
+
+**Upstream:** automatic matching clears the table and matches regions of the same class, Empty aside,
+that overlap by 60% of the smaller, in the coordinates of each map. A colony that was misclassified,
+lost tissue at its edge, or moved with the alignment of the maps is called dead on one and born on the
+other, and nothing says so.
+
+Matching uses the links of `ef10d40`: overlap of 30% of either region, or else the nearest colony
+within a gap (20 mm by default, which can be set), on maps placed by their georeferencing and
+correlation. Classes need not agree. It can keep the matches there are and add the rest, a region still
+joining a match it belongs to, or start over. What it finds is flagged: classes that differ within a
+match, the region of one class among others being named as the likely mistake; a match by nearness with
+another colony less than 10 mm further; an unmatched new colony of 100 cm² or more; and an unmatched old
+one of 25 cm² or more inside what was outlined on the new map. On two hand-matched pairs of maps it found
+530 of 532 and 527 of 534 of the matches, in about a second.
+
+The flagged matches are under "To check" in the filter of the comparison table. With split screen and
+the matching tool, `V` and `Shift+V` go over them in the order of the table, which follows: both maps
+are centred on the match, an unmatched colony is outlined on the other map where it should be, and the
+match can be given one class, unmatched, or put right with the selection and Space, which stays on it.
+Clicking a row moves the review there. Where it has got to is kept with the map, by region, so sorting
+and edits do not lose it. Matching, unmatching and automatic matching can be undone.
+
+### Unmatching called the new regions dead — ADOPT (`dcabf79`)
+
+**Upstream:** `Correspondences.deleteCluster` adds the regions of the later map that it unmatches as
+`dead`; they are `born`.
+
 ### Regions copied from another timepoint — DISCUSS (`4f29345`)
 
 File > Import > Regions From Another Timepoint copies regions as they are, offset by the
@@ -789,6 +820,13 @@ the full name where codes clash. Names in projects and dictionaries are unchange
 ### The Help window — ADOPT (`07b8dc4`, `744e8f4`)
 
 It lists the keys there are, and takes the size its rows need: a fixed height clipped their text.
+
+### The how-to of a tool folds once it is used — DISCUSS (`8f265bb`)
+
+The usage of an outlining or editing tool takes a good part of the view, and stays there. It is open
+until the first operation that can be undone, then folds to the name of the tool and a `?` that opens
+it again; opened that way, it stays open. Tools used once start folded in later sessions. Isolate
+Clicker, Seed from Timepoint and Identify Corals already hide theirs when they start.
 
 ---
 
