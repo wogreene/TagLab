@@ -205,7 +205,16 @@ class Blob(object):
         return mask
 
 
+    def clearDemMeasures(self):
+        """
+        What was measured on the DEM no longer holds: the outline has changed.
+        """
+        self.surface_area = 0.0
+        self.median_depth = None
+        self.colony_height = None
+
     def updateUsingMask(self, bbox, mask):
+        self.clearDemMeasures()
         self.createContourFromMask(mask, bbox)
         self.calculatePerimeter()
         self.calculateCentroid(mask, bbox)
@@ -501,6 +510,11 @@ class Blob(object):
         else:
             self.correspondence_to_check = False
 
+        # measured on the DEM; absent in projects saved before they were kept
+        self.surface_area = float(dic.get("surface area", 0.0) or 0.0)
+        self.median_depth = dic.get("median depth")
+        self.colony_height = dic.get("colony height")
+
     def save(self):
         return self.toDict()
 
@@ -562,6 +576,14 @@ class Blob(object):
         dic["id"] = self.id
         dic["note"] = self.note
         dic["data"] = self.data.copy()
+
+        # measured on the DEM, written only when they have been
+        if self.surface_area > 0.0:
+            dic["surface area"] = round(float(self.surface_area), 1)
+        if self.median_depth is not None:
+            dic["median depth"] = round(float(self.median_depth), 4)
+        if self.colony_height is not None:
+            dic["colony height"] = round(float(self.colony_height), 2)
 
         return dic
 

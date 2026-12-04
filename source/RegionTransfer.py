@@ -76,6 +76,8 @@ def copy_regions(source, target, shift):
         top, left, width, height = blob.bbox
         if left + width <= 0 or top + height <= 0 or left >= target.width or top >= target.height:
             continue
+        # measured on the DEM of the other map
+        blob.clearDemMeasures()
         inside.append(blob)
 
     return inside, len(blobs) - len(inside)
