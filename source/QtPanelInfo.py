@@ -253,7 +253,9 @@ class QtPanelInfo(QTabWidget):
                   'genet': 'Genet:',
                   'perimeter': 'Perimeter:',
                   'area': 'Area:',
-                  'surface_area': 'Surf. area:'}
+                  'surface_area': 'Surf. area:',
+                  'median_depth': 'Depth:',
+                  'colony_height': 'Height:'}
 
         self.fields = {}
         row = 0
@@ -401,6 +403,10 @@ class QtPanelInfo(QTabWidget):
                     value = round(value * (scale_factor) * (scale_factor) / 100, 2)
                 if field == 'surface_area':
                     value = round(value * (scale_factor) * (scale_factor) / 100, 2)
+                if field == 'median_depth':
+                    value = "" if value is None else "{:.2f} m".format(value)
+                if field == 'colony_height':
+                    value = "" if value is None else "{:.1f} cm".format(value)
                 if field == 'perimeter':
                     value = round(value * scale_factor / 10, 1)
                 if type(value) == float or type(value) == np.float64 or type(value) == np.float32:

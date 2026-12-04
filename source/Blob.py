@@ -65,6 +65,11 @@ class Blob(object):
 
         self.area = 0.0
         self.surface_area = 0.0
+        # from the DEM, with the surface area: the median depth of the colony in m, and its
+        # highest point less its lowest in cm (the top and bottom 1% of its pixels left out); None when
+        # not measured
+        self.median_depth = None
+        self.colony_height = None
         self.perimeter = 0.0
         self.centroid = np.zeros((2))
         self.bbox = np.zeros((4))
@@ -131,6 +136,8 @@ class Blob(object):
 
         blob.area = self.area
         blob.surface_area = self.surface_area
+        blob.median_depth = self.median_depth
+        blob.colony_height = self.colony_height
         blob.perimeter = self.perimeter
         blob.centroid = self.centroid
         blob.bbox = self.bbox

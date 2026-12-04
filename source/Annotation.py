@@ -965,6 +965,8 @@ class Annotation(object):
             'TagLab Perimeter': np.zeros(number_of_rows),
             'TagLab Area': np.zeros(number_of_rows),
             'TagLab Surf. area': np.zeros(number_of_rows),
+            'TagLab Median depth (m)': np.full(number_of_rows, np.nan),
+            'TagLab Height (cm)': np.full(number_of_rows, np.nan),
             'TagLab Note': []}
 
         # Are attributes named the same? Check
@@ -996,6 +998,10 @@ class Annotation(object):
             if blob.surface_area > 0.0:
 
                 dict['TagLab Surf. area'][i] = round(blob.surface_area * scale_factor * scale_factor / 100, 2)
+            if getattr(blob, "median_depth", None) is not None:
+                dict['TagLab Median depth (m)'][i] = round(blob.median_depth, 3)
+            if getattr(blob, "colony_height", None) is not None:
+                dict['TagLab Height (cm)'][i] = round(blob.colony_height, 1)
 
             dict['TagLab Perimeter'][i] = round(blob.perimeter * scale_factor / 10, 1)
 

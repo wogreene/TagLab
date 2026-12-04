@@ -1759,8 +1759,9 @@ class TagLab(QMainWindow):
 
         ##### DEM MENU
 
-        calculateSurfaceAreaAct = QAction("Calculate Surface Area", self)
-        calculateSurfaceAreaAct.setStatusTip("Estimate surface area using slope derived from the DEM")
+        calculateSurfaceAreaAct = QAction("Calculate Surface Area, Depth and Height", self)
+        calculateSurfaceAreaAct.setStatusTip("Estimate from the DEM the surface area of the regions, their median "
+                                             "depth, and their height (highest less lowest point)")
         calculateSurfaceAreaAct.triggered.connect(self.calculateAreaUsingSlope)
 
         exportClippedRasterAct = QAction("Export Clipped Raster", self)
@@ -7496,7 +7497,7 @@ class TagLab(QMainWindow):
         messages = []
         if uncovered:
             messages.append(str(len(uncovered)) + " of " + str(len(blobs)) + " regions are not "
-                            "fully covered by the DEM and were left without a surface area.")
+                            "fully covered by the DEM and were left without a surface area, depth or height.")
         if trimmed:
             messages.append(str(len(trimmed)) + " regions had more than a quarter of their "
                             "surface area coming from a few very steep pixels, which was trimmed "

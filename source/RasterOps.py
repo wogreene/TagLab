@@ -557,6 +557,8 @@ def write_annotations_as_shapefile(project, image, blobs, georef_filename, outpu
         'TL_Cy': np.zeros(number_of_seg),
         'TL_Area': np.zeros(number_of_seg),
         'TL_SurfA': np.zeros(number_of_seg),
+        'TL_Depth': np.full(number_of_seg, np.nan),
+        'TL_Height': np.full(number_of_seg, np.nan),
         'TL_Perim': np.zeros(number_of_seg),
         'TL_Note': []}
 
@@ -581,6 +583,10 @@ def write_annotations_as_shapefile(project, image, blobs, georef_filename, outpu
         dict['TL_Area'][i] = round(blob.area * (scale_factor) * (scale_factor) / 100, 2)
         if blob.surface_area > 0.0:
             dict['TL_SurfA'][i] = round(blob.surface_area * (scale_factor) * (scale_factor) / 100, 2)
+        if getattr(blob, "median_depth", None) is not None:
+            dict['TL_Depth'][i] = round(blob.median_depth, 3)
+        if getattr(blob, "colony_height", None) is not None:
+            dict['TL_Height'][i] = round(blob.colony_height, 1)
         dict['TL_Perim'][i] = round(blob.perimeter * scale_factor / 10, 1)
 
         if blob.genet is not None:
@@ -665,8 +671,9 @@ def write_annotations_as_shapefile(project, image, blobs, georef_filename, outpu
             elif dict[key].dtype == np.int64 or dict[key].dtype == np.int32:
                 feat.SetField(key, int(dict[key][i]))
 
-            else:
+            elif np.isfinite(dict[key][i]):
                 feat.SetField(key, float(dict[key][i]))
+            # an unknown number is left empty
 
         # Make a geometry, from Shapely object
         outLayer.CreateFeature(feat)
@@ -1100,18 +1107,29 @@ def demCellAreaRatio(z, px_mm_x, px_mm_y, nodata):
 SURFACE_OUTLIER_PERCENTILE = 95.0
 
 
+# The height of a colony is its highest point less its lowest, leaving out this percentile of its
+# pixels at either end. A few pixels of an outline that reach over the lip of a ledge otherwise set
+# it: on one reef 33 of 45 colonies over 200 cm2 came out taller than wide with the plain highest
+# and lowest, 2 with 1% left out; a colony 19 cm across went from 103 cm to 9.8 cm.
+# Set to 0 for the plain highest and lowest.
+HEIGHT_TRIM_PERCENTILE = 1.0
+
+
 def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
                           outlier_percentile=SURFACE_OUTLIER_PERCENTILE):
     """
     Set blob.surface_area, expressed in ortho pixels so that the existing conversion to cm2
-    (area * pixel_size^2) applies unchanged.
+    (area * pixel_size^2) applies unchanged, and blob.median_depth (m, the median elevation of the
+    colony with the sign changed) and blob.colony_height (cm, its highest elevation less its lowest, HEIGHT_TRIM_PERCENTILE of the
+    pixels left out at either end).
 
     The blob outline stays at ortho resolution and only the per-cell area ratio is taken from
     the DEM, sampled bilinearly. Downsampling the outline onto a coarser DEM grid would
     quantise it to the DEM cell size, which on a small colony is a large and biased error;
     the area ratio, unlike a hard mask edge, interpolates cleanly.
 
-    A blob is left blank (surface_area = 0) unless it is *entirely* covered by valid DEM.
+    A blob is left blank (surface_area = 0, no depth or height) unless it is *entirely* covered by
+    valid DEM.
 
     Returns a dict of blob id -> (DEM coverage fraction, fraction of area removed by the
     outlier clip), for reporting.
@@ -1122,15 +1140,52 @@ def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
     with rio.open(ortho_filename) as ortho, rio.open(dem_filename) as dem:
 
         affine, px_mm_x, px_mm_y = demToOrthoMapping(ortho, dem, ortho_px_to_mm)
-        ratio = demCellAreaRatio(dem.read(1), px_mm_x, px_mm_y, dem.nodata)
+        z = dem.read(1).astype(np.float32, copy=False)
+        ratio = demCellAreaRatio(z, px_mm_x, px_mm_y, dem.nodata)
+        nodata = dem.nodata
+
+    # elevations, in metres, for the depth and the height; they live on the grid of the cell
+    # centres, where the area ratio lives on the grid of the corners between them
+    heights_valid = np.isfinite(z)
+    if nodata is not None:
+        heights_valid &= z != nodata
+    heights = np.where(heights_valid, z, 0.0).astype(np.float32)
+    heights_valid_f = heights_valid.astype(np.float32)
+    del z
 
     valid = np.isfinite(ratio)
     # bilinear sampling must not drag NaN into good areas, so interpolate a filled copy and
     # track validity separately
     ratio_filled = np.where(valid, ratio, 1.0)
     valid_f = valid.astype(np.float32)
+    ratio_shape = ratio.shape
+    del ratio, valid
+
+    def onDem(ox, oy):
+        """
+        Where the centres of ortho pixels are on the DEM, as (rows, columns) of its cells.
+        """
+        return (affine.d * ox + affine.e * oy + affine.f - 0.5,
+                affine.a * ox + affine.b * oy + affine.c - 0.5)
+
+    def elevations(ox, oy):
+        """
+        The elevations at the centres of ortho pixels, and whether each is known.
+        """
+        dy, dx = onDem(ox, oy)
+        inside = ((dx >= 0.0) & (dx <= heights.shape[1] - 1) &
+                  (dy >= 0.0) & (dy <= heights.shape[0] - 1))
+        coords = np.vstack([np.clip(dy, 0, heights.shape[0] - 1),
+                            np.clip(dx, 0, heights.shape[1] - 1)])
+        known = ndimage.map_coordinates(heights_valid_f, coords, order=1, mode="nearest") > 0.999999
+        known &= inside
+        values = ndimage.map_coordinates(heights, coords, order=1, mode="nearest").astype(np.float64)
+        return values, known
 
     for blob in blobs:
+
+        blob.median_depth = None
+        blob.colony_height = None
 
         mask_blob = blob.getMask()
         rows, cols = np.nonzero(mask_blob)
@@ -1147,11 +1202,11 @@ def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
         dx = affine.a * ox + affine.b * oy + affine.c - 0.5
         dy = affine.d * ox + affine.e * oy + affine.f - 0.5
 
-        inside = ((dx >= 0.0) & (dx <= ratio.shape[1] - 1) &
-                  (dy >= 0.0) & (dy <= ratio.shape[0] - 1))
+        inside = ((dx >= 0.0) & (dx <= ratio_shape[1] - 1) &
+                  (dy >= 0.0) & (dy <= ratio_shape[0] - 1))
 
-        coords = np.vstack([np.clip(dy, 0, ratio.shape[0] - 1),
-                            np.clip(dx, 0, ratio.shape[1] - 1)])
+        coords = np.vstack([np.clip(dy, 0, ratio_shape[0] - 1),
+                            np.clip(dx, 0, ratio_shape[1] - 1)])
 
         cover = ndimage.map_coordinates(valid_f, coords, order=1, mode="nearest")
         cover[~inside] = 0.0
@@ -1171,6 +1226,15 @@ def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
 
         blob.surface_area = float(factors.sum())
         trimmed = 1.0 - (blob.surface_area / raw_total) if raw_total > 0.0 else 0.0
+
+        # depth and height
+        z_blob, known_blob = elevations(ox, oy)
+        if known_blob.all():
+            to_m = DEM_Z_UNIT_TO_MM / 1000.0
+            blob.median_depth = -float(np.median(z_blob)) * to_m
+            low, high = np.percentile(z_blob, [HEIGHT_TRIM_PERCENTILE, 100.0 - HEIGHT_TRIM_PERCENTILE])
+            blob.colony_height = float(high - low) * to_m * 100.0
+
         stats_by_blob[blob.id] = (coverage, trimmed)
 
     return stats_by_blob
