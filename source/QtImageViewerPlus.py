@@ -358,6 +358,11 @@ class QtImageViewerPlus(QtImageViewer):
         self.toolsMessagePanel.showMessage(text, status, timeout, actions)
         self.toolsMessagePanel.updatePosition()
 
+    def showToolHelp(self, key, title, text):
+        """Show how to use a tool, folded under its name once the tool has been used."""
+        self.toolsMessagePanel.showHelp(key, title, text)
+        self.toolsMessagePanel.updatePosition()
+
     def updateMessage(self, text):
         """Update the current message text."""
         self.toolsMessagePanel.updateMessage(text)
@@ -2275,6 +2280,7 @@ class QtImageViewerPlus(QtImageViewer):
         operation = self.undo_data.lastOperation()
         if operation is not before:
             self.review.regionsReplaced(operation)
+            self.toolsMessagePanel.toolUsed(self.tools.tool)
 
     def undo(self):
 

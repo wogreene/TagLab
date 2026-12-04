@@ -6,8 +6,24 @@
 # ISTI - Italian National Research Council
 # All rights reserved.
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QWidget, QLabel, QHBoxLayout, QPushButton, QVBoxLayout, QSizePolicy
+from PyQt5.QtCore import Qt, QTimer, QSettings
+from PyQt5.QtGui import QCursor
+from PyQt5.QtWidgets import QWidget, QLabel, QHBoxLayout, QPushButton, QVBoxLayout, QSizePolicy, QToolButton
+
+# the tools whose usage has been learned: it is shown folded, under the name of the tool, until asked for
+LEARNED_SETTING = "tool-help-learned"
+
+
+def learnedTools():
+    value = QSettings("VCLAB", "TagLab").value(LEARNED_SETTING, defaultValue="", type=str)
+    return set(key for key in value.split(",") if key)
+
+
+def learnTool(key):
+    learned = learnedTools()
+    if key and key not in learned:
+        learned.add(key)
+        QSettings("VCLAB", "TagLab").setValue(LEARNED_SETTING, ",".join(sorted(learned)))
 
 
 class QtToolMessagePanel(QWidget):
@@ -39,6 +55,36 @@ class QtToolMessagePanel(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.message_label.setStyleSheet("padding: 10px; background: transparent;")
 
+        # the name of the tool, with a button that unfolds and folds its usage
+        self.help_key = None
+        self.help_text = ""
+        self.help_open = False
+        self.help_asked = False      # unfolded on request: it stays so until folded again
+        self.header = QWidget()
+        self.header.setStyleSheet("background: transparent;")
+        self.header_label = QLabel()
+        self.header_label.setTextFormat(Qt.RichText)
+        self.header_label.setStyleSheet("background: transparent;")
+        self.help_button = QToolButton()
+        self.help_button.setText("?")
+        self.help_button.setCheckable(True)
+        self.help_button.setFocusPolicy(Qt.NoFocus)
+        self.help_button.setCursor(Qt.PointingHandCursor)
+        self.help_button.setFixedSize(20, 20)
+        self.help_button.setStyleSheet("QToolButton { background-color: rgb(80, 80, 80); color: white; border: none; "
+                                       "border-radius: 10px; font-weight: bold; }"
+                                       "QToolButton:hover { background-color: rgb(110, 110, 110); }"
+                                       "QToolButton:checked { background-color: rgb(0, 120, 60); }")
+        self.help_button.clicked.connect(self.toggleHelp)
+        header_layout = QHBoxLayout()
+        header_layout.setContentsMargins(10, 6, 6, 6)
+        header_layout.setSpacing(10)
+        header_layout.addWidget(self.header_label)
+        header_layout.addStretch()
+        header_layout.addWidget(self.help_button)
+        self.header.setLayout(header_layout)
+        self.header.hide()
+
         # Buttons, if the tool has any
         self.buttons = []
         self.buttons_layout = self.createButtonsLayout()
@@ -46,6 +92,7 @@ class QtToolMessagePanel(QWidget):
 
         # Layout
         layout = QVBoxLayout()
+        layout.addWidget(self.header)
         layout.addWidget(self.message_label)
         layout.addLayout(self.buttons_layout)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -112,7 +159,9 @@ class QtToolMessagePanel(QWidget):
             self.clear()
             return
 
+        self.endHelp()
         self.message_label.setText(text)
+        self.message_label.show()
         self.setActions(actions)
         self.show()
         self.raise_()
@@ -122,6 +171,57 @@ class QtToolMessagePanel(QWidget):
             self.auto_hide_timer.start(timeout)
         else:
             self.auto_hide_timer.stop()
+
+    def showHelp(self, key, title, text):
+        """
+        Show how to use a tool, under its name. Once the tool has been used it is folded, and the ? button unfolds it.
+        """
+        self.auto_hide_timer.stop()
+        self.setActions(None)
+        self.help_key, self.help_text = key, text
+        self.help_open = key not in learnedTools()
+        self.help_asked = False
+        self.header_label.setText("<b>" + title + "</b>")
+        self.header.show()
+        self.showHelpText()
+        self.show()
+        self.raise_()
+
+    def showHelpText(self):
+        self.help_button.setChecked(self.help_open)
+        self.help_button.setToolTip("Hide how to use this tool" if self.help_open else "How to use this tool")
+        if self.help_open:
+            self.message_label.setText(self.help_text)
+            self.message_label.setStyleSheet("padding: 0px 10px 10px 10px; background: transparent;")
+            self.message_label.show()
+        else:
+            self.message_label.clear()
+            self.message_label.hide()
+
+    def toggleHelp(self):
+        if self.help_key is None:
+            return
+        self.help_open = not self.help_open
+        self.help_asked = self.help_open
+        self.showHelpText()
+        self.updatePosition()
+
+    def toolUsed(self, key):
+        """
+        The tool has done something: from now on its usage is folded, unless it was unfolded on request.
+        """
+        learnTool(key)
+        if self.help_key == key and self.help_open and not self.help_asked:
+            self.help_open = False
+            self.showHelpText()
+            self.updatePosition()
+
+    def endHelp(self):
+        if self.help_key is None:
+            return
+        self.help_key = None
+        self.header.hide()
+        self.message_label.setStyleSheet("padding: 10px; background: transparent;")
 
     def updateMessage(self, text):
         """
@@ -136,6 +236,7 @@ class QtToolMessagePanel(QWidget):
         Clear the message and hide the panel.
         """
         self.auto_hide_timer.stop()
+        self.endHelp()
         self.message_label.clear()
         self.setActions(None)
         self.hide()
@@ -165,10 +266,18 @@ class QtToolMessagePanel(QWidget):
 
     def enterEvent(self, event):
         """Toggle panel position when mouse enters."""
-        # with buttons it stays put, or they could not be pressed
-        if not self.buttons:
+        # with buttons it stays put, or they could not be pressed; the same for the ? button of the usage
+        if not self.buttons and not self.overHelpButton():
             self.switchPosition()
         super(QtToolMessagePanel, self).enterEvent(event)
+
+    def overHelpButton(self):
+        if self.help_key is None:
+            return False
+        # folded, it is small enough to stay where it is
+        if not self.help_open:
+            return True
+        return self.header.geometry().contains(self.mapFromGlobal(QCursor.pos()))
 
     def updatePosition(self):
         """Update panel position based on current state."""

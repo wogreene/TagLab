@@ -79,7 +79,7 @@ class Sam(Tool):
         self.created_blobs = []
 
     def activate(self):
-        self.viewerplus.showMessage(self.tool_message)
+        self.showUsage()
 
     def deactivate(self):
         self.viewerplus.clearMessage()

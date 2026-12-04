@@ -13,7 +13,7 @@ class Assign(Tool):
         self.tool_message = f'<div style="text-align: left;">{message}</div>'
 
     def activate(self):
-        self.viewerplus.showMessage(self.tool_message)
+        self.showUsage()
 
     def deactivate(self):
         self.viewerplus.clearMessage()

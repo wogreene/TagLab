@@ -34,6 +34,21 @@ if importlib.util.find_spec("segment_anything"):
     from source.tools.Sam import Sam
     from source.tools.SAMInteractive import SAMInteractive
 
+# the names the usage of the tools is shown under
+TITLES = {
+    "ASSIGN": "Assign class",
+    "EDITBORDER": "Edit border",
+    "CUT": "Cut",
+    "FREEHAND": "Freehand",
+    "WATERSHED": "Watershed",
+    "FOURCLICKS": "4-clicks",
+    "PLACEANNPOINT": "Place annotation point",
+    "RITM": "Positive/negative clicks",
+    "ROWS": "Rows",
+    "SAM": "SAM: regions in an area",
+    "SAMINTERACTIVE": "SAM: positive/negative clicks",
+}
+
 # class Tools(object):
 class Tools(QObject):
     
@@ -93,6 +108,10 @@ class Tools(QObject):
         if self.SAM_is_available:   #just if SAM is available
             self.tools["SAM"] = Sam(self.viewerplus, self.pick_points)
             self.tools["SAMINTERACTIVE"] = SAMInteractive(self.viewerplus, self.pick_points)
+
+        for key, tool in self.tools.items():
+            tool.key = key
+            tool.tool_title = TITLES.get(key)
 
 
     def setTool(self, tool):
