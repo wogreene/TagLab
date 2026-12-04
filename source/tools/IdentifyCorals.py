@@ -658,7 +658,8 @@ class IdentifyCorals(Tool):
             return
 
         if not os.path.exists(modelPath(self.viewerplus.taglab_dir)):
-            show(self.panelText("<p><b>models/{:s} was not found.</b></p>".format(
+            show(self.panelText("<p><b>models/{:s} was not found.</b> Run <i>python update.py</i> in the "
+                                "TagLab folder to download it.</p>".format(
                 os.path.basename(modelPath(self.viewerplus.taglab_dir)))))
             return
 
@@ -772,7 +773,8 @@ class IdentifyCorals(Tool):
         model_file = modelPath(self.viewerplus.taglab_dir)
         if not os.path.exists(model_file):
             box = QMessageBox()
-            box.setText("The network of this tool was not found: " + model_file)
+            box.setText("The network of this tool was not found: " + model_file +
+                        "\n\nRun \"python update.py\" in the TagLab folder to download it.")
             box.exec()
             return
 

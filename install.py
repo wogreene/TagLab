@@ -339,3 +339,14 @@ for net_name in net_file_names:
             raise Exception("Cannot download " + net_name + ".")
     else:
         print(net_name + ' already exists.')
+
+# the files of this fork that are not in the repository: the network of Identify Corals
+print('Downloading the files of the Perry Institute fork...')
+sys.path.insert(0, this_directory)
+from taglab_downloads import downloadExtraFiles
+missing_extra = downloadExtraFiles(this_directory)
+if missing_extra:
+    print('These files could not be downloaded: ' + ', '.join(missing_extra))
+    print('Run "python update.py" later to try again. Until then the tools that use them will not work.')
+else:
+    print('TagLab is installed.')

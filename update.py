@@ -9,7 +9,11 @@ It compares this installation against the version published in the TagLab reposi
 newer one is available it downloads it and replaces the program files. Your configuration
 (config.json) and anything else you keep in the folder - projects, imagery, exports - are left
 alone. Then it fetches any neural networks that are missing, since those are not part of the
-download.
+download, among them the network of Identify Corals.
+
+    python update.py --networks
+
+fetches the missing networks only.
 """
 
 import os
@@ -258,7 +262,33 @@ def download_networks():
     return missing
 
 
+def check_networks():
+    """
+    Fetch the networks that are missing, those of this fork included. Returns the exit code.
+    """
+    print('Checking the neural networks...')
+    missing = download_networks()
+
+    sys.path.insert(0, TAGLAB_DIR)
+    try:
+        from taglab_downloads import downloadExtraFiles
+        missing += downloadExtraFiles(TAGLAB_DIR)
+    except ImportError:
+        print('taglab_downloads.py was not found, so the network of Identify Corals was not checked.')
+
+    if missing:
+        print()
+        print('These files could not be downloaded: ' + ', '.join(missing))
+        print('The tools that use them will not work until they are present. Run update.py again to retry.')
+        return 1
+
+    return 0
+
+
 def main():
+
+    if '--networks' in sys.argv[1:]:
+        return check_networks()
 
     local = read_local_version()
     online = read_online_version()
@@ -293,20 +323,14 @@ def main():
             if len(leftovers) > 10:
                 print('    ...and %d more' % (len(leftovers) - 10))
             print('They are unused. Delete them only if you know they are not yours.')
-    else:
-        print('TagLab is already up to date.')
 
-    print()
-    print('Checking the neural networks...')
-    missing = download_networks()
-
-    if missing:
+        # the new version may need networks this one does not know of: let it fetch them
         print()
-        print('These networks could not be downloaded: ' + ', '.join(missing))
-        print('The tools that use them will not work until they are present.')
-        return 1
+        return subprocess.call([sys.executable, os.path.join(TAGLAB_DIR, 'update.py'), '--networks'])
 
-    return 0
+    print('TagLab is already up to date.')
+    print()
+    return check_networks()
 
 
 if __name__ == '__main__':

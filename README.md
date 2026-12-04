@@ -70,7 +70,22 @@ with CUDA enabled.
 
 ## Installing TagLab
 
-See the instructions on the [wiki](https://github.com/cnr-isti-vclab/TagLab/wiki/Install-TagLab).
+1. Install 64-bit Python 3.11. On a Mac, install [Homebrew](https://brew.sh) too: the script gets GDAL and CMake
+   with it.
+2. Download this repository (**Code** > **Download ZIP**) and unzip it.
+3. In a terminal, go to the unzipped folder and run:
+
+```bash
+python3 install.py
+```
+
+It installs the packages TagLab needs, builds Coraline, and downloads the neural networks, among them the network
+of Identify Corals (`models/coral_identifier.pth`, 183 MB, kept outside the repository for its size). The
+Caribbean coral dictionary (`dictionaries/carribean_corals.json`) is part of the download. Then start TagLab with
+`python3 TagLab.py`.
+
+`install.py cpu` installs PyTorch without CUDA, and `install.py no-sam` leaves out Segment Anything. More details,
+and help with problems, are on the [TagLab wiki](https://github.com/cnr-isti-vclab/TagLab/wiki/Install-TagLab).
 
 ## Updating TagLab
 
@@ -88,7 +103,7 @@ python.exe update.py
 
 The script compares your installation against the latest published version. If a newer one is
 available it downloads it and updates the program files, then fetches any neural networks that
-are missing.
+are missing, the network of Identify Corals included. `update.py --networks` only fetches what is missing.
 
 **Your own files are never deleted.** The update overwrites program files and adds new ones, but
 leaves everything else in the folder exactly as it is — `config.json`, custom label images,
