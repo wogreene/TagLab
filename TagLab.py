@@ -109,6 +109,9 @@ from source.Colours import keepSettings
 from source.QtColours import QtColourPanel
 from source.Links import breakLinks, linksOf
 from source.QtBreakLinksDialog import QtBreakLinksDialog
+from source.QtAutoMatchDialog import QtAutoMatchDialog
+import source.AutoMatch as AutoMatch
+from source.QtMatchReview import MatchReview
 from source.QtDictionaryWidget import QtDictionaryWidget
 from source.QtRegionAttributesWidget import QtRegionAttributesWidget
 from source.QtShapefileAttributeWidget import QtAttributeWidget
@@ -310,7 +313,7 @@ class TagLab(QMainWindow):
         self.btnAutoClassification = self.newButton("auto.png", "Fully auto semantic segmentation", flatbuttonstyle, self.selectClassifier)
         self.btnIdentify           = self.newButton("identify.png", "Identify the corals that are outlined", flatbuttonstyle, self.identifyCorals)
         self.btnSweep              = self.newButton("sweep.png", "Guided sweep: go over the area one cell at a time (TAB: done, next)", flatbuttonstyle, self.toggleSweep)
-        self.btnReview             = self.newButton("review.png", "Review what the tools have flagged, with any tool in use (V: next, Shift+V: back)", flatbuttonstyle, self.toggleReview)
+        self.btnReview             = self.newButton("review.png", "Review what the tools have flagged, with any tool in use; the matches, with split screen and the matching tool (V: next, Shift+V: back)", flatbuttonstyle, self.toggleReview)
         self.btnCreateGrid         = self.newButton("grid.png", "Create grid",                flatbuttonstyle, self.createGrid)
         self.btnGrid               = self.newButton("grid-edit.png", "Active/disactive grid operations", flatbuttonstyle, self.toggleGrid)
         self.btnSplitScreen        = self.newButton("split.png", "Split screen",              flatbuttonstyle, self.toggleComparison)
@@ -641,6 +644,9 @@ class TagLab(QMainWindow):
         self.compare_panel.filterChanged[str].connect(self.updateVisibleMatches)
         self.compare_panel.areaModeChanged[str].connect(self.updateAreaMode)
         self.compare_panel.data_table.clicked.connect(self.showConnectionCluster)
+        self.matchReview = MatchReview(self)
+        self.compare_panel.review = self.matchReview
+        self.matchReview.switched.connect(self.reviewSwitched)
 
         # SINGLE-VIEW DATA PANEL
         self.data_panel = QtTablePanel()
@@ -2154,19 +2160,75 @@ class TagLab(QMainWindow):
         if img_source_index == img_target_index:
             return
 
-        key = self.project.images[img_source_index].id + "-" + self.project.images[img_target_index].id
-        corr = self.project.correspondences.get(key)
+        source, target = self.project.images[img_source_index], self.project.images[img_target_index]
+        corr = self.project.getImagePairCorrespondences(img_source_index, img_target_index)
+        matched = len(AutoMatch.pairsOf(corr)) if corr is not None else 0
 
-        if corr is not None and corr.data.empty is False:
-            reply = QMessageBox.question(self, self.TAGLAB_VERSION,
-                        "Would you like to clean up the table and replace all the existing matches?",
-                        QMessageBox.Yes | QMessageBox.No)
-            if reply != QMessageBox.Yes:
-                return
+        dialog = QtAutoMatchDialog(self, source.name, target.name, matched)
+        if dialog.exec() != QDialog.Accepted:
+            return
 
-        self.project.computeCorrespondences(img_source_index, img_target_index)
+        created = corr is None
+        if created:
+            corr = self.project.createCorrespondencesTable(img_source_index, img_target_index)
+        snapshot = self.project.matchSnapshot(target)
+        pairs_before = AutoMatch.pairsOf(corr)
+
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            added = AutoMatch.matchTable(corr, keep=dialog.keeps(), near_mm=dialog.gapMM())
+        except ValueError as error:
+            QApplication.restoreOverrideCursor()
+            if created:
+                self.project.clearComparisonTable(source.id + "-" + target.id)
+            QMessageBox.warning(self, self.TAGLAB_VERSION, str(error))
+            return
+        self.project.updateGenets()
+        flags = AutoMatch.flagsOf(self.project, corr, added)
+        QApplication.restoreOverrideCursor()
+
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        for change in self.project.matchChanges(snapshot):
+            viewer.undo_data.setMatches(*change)
+        viewer.saveUndo()
+        self.project.correspTableChanged.emit()
+
         self.compare_panel.setTable(self.project, img_source_index, img_target_index)
         self.setTool("MATCH")
+
+        near = sum(1 for link in added.values() if link.kind == "near")
+        text = "{:d} matches made".format(len(AutoMatch.pairsOf(corr) - pairs_before))
+        if near:
+            text += ", {:d} of them by nearness".format(near)
+        text += "."
+        counts = {}
+        for flag in flags:
+            counts[flag.kind] = counts.get(flag.kind, 0) + 1
+        if counts:
+            text += "\n\nTo check:\n" + "\n".join("{:s}: {:d}".format(AutoMatch.FLAG_NAMES[kind], counts[kind])
+                                                  for kind in (AutoMatch.CLASSES, AutoMatch.UNSURE, AutoMatch.NEW,
+                                                               AutoMatch.GONE) if kind in counts)
+        self.matchReview.matched(corr, added)
+        box = QMessageBox(self)
+        box.setWindowTitle(self.TAGLAB_VERSION)
+        box.setText(text)
+        review = None
+        if counts:
+            box.setInformativeText("They are under \"To check\" in the filter of the table. Press V to go over them.")
+            review = box.addButton("Review them now", QMessageBox.AcceptRole)
+            box.addButton("Later", QMessageBox.RejectRole)
+        box.exec()
+        if review is not None and box.clickedButton() is review:
+            self.reviewMatchesToCheck()
+
+    def reviewMatchesToCheck(self):
+        """
+        Go over the flagged matches.
+        """
+        self.compare_panel.comboboxFilter.setCurrentText("To check")
+        self.setTool("MATCH")
+        self.matchReview.stop()
+        self.matchReview.start()
 
     @pyqtSlot()
     def clearComparisonTable(self):
@@ -2567,6 +2629,7 @@ class TagLab(QMainWindow):
         self.viewerplus2.hide()
         if self.viewerplus2.review.active:
             self.viewerplus2.review.stop()
+        self.matchReview.stop()
 
         self.compare_panel.hide()
         self.data_panel.show()
@@ -2699,12 +2762,19 @@ class TagLab(QMainWindow):
             if corr is None:
                 corr = self.project.createCorrespondencesTable(img_source_index, img_target_index)
 
+            snapshot = self.project.matchSnapshot(corr.target)
             self.project.addCorrespondences(corr, sel1, sel2)
+            self.recordMatchChanges(snapshot)
 
             if self.compare_panel.correspondences == corr:
                 self.compare_panel.updateTable(corr)
             else:
                 self.compare_panel.setTable(self.project, img_source_index, img_target_index)
+
+            # the review stays on the match, as it is now
+            if self.matchReview.active:
+                self.matchReview.changed()
+                return
 
             # highlight the correspondences just added and show it by scroll
             if len(sel1) > 0:
@@ -2803,7 +2873,9 @@ class TagLab(QMainWindow):
             row = corr.data.iloc[index.row()]
             blob1id = row['Blob1']
             blob2id = row['Blob2']
-            if blob1id >= 0:
+            if self.matchReview.active and self.matchReview.table is corr:
+                self.matchReview.jumpTo(("s", int(blob1id)) if blob1id >= 0 else ("t", int(blob2id)))
+            elif blob1id >= 0:
                 self.showCluster(blob1id, is_source=True, center=True)
             else:
                 self.showCluster(blob2id, is_source=False, center=True)
@@ -2825,16 +2897,34 @@ class TagLab(QMainWindow):
         img_target_index = self.comboboxTargetImage.currentIndex()
         corr = self.project.getImagePairCorrespondences(img_source_index, img_target_index)
         if corr:
-            corr.deleteCluster(indexes)
-            self.project.updateGenets()
-
+            self.deleteMatchRows(corr, indexes)
             self.viewerplus.resetSelection()
             self.viewerplus2.resetSelection()
 
-            if self.compare_panel.correspondences is not None:
-                self.compare_panel.setTable(self.project, img_source_index, img_target_index)
-            else:
-                self.compare_panel.updateTable(corr)
+    def deleteMatchRows(self, corr, indexes):
+        """
+        The regions of the rows of the table are matched with nothing.
+        """
+        snapshot = self.project.matchSnapshot(corr.target)
+        corr.deleteCluster(indexes)
+        self.project.updateGenets()
+        self.recordMatchChanges(snapshot)
+
+        if self.compare_panel.correspondences is not None:
+            self.compare_panel.setTable(self.project, self.comboboxSourceImage.currentIndex(),
+                                        self.comboboxTargetImage.currentIndex())
+        else:
+            self.compare_panel.updateTable(corr)
+
+    def recordMatchChanges(self, snapshot):
+        """
+        The matches changed since the snapshot can be undone.
+        """
+        viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
+        for change in self.project.matchChanges(snapshot):
+            viewer.undo_data.setMatches(*change)
+        viewer.saveUndo()
+        self.project.correspTableChanged.emit()
 
 
     @pyqtSlot()
@@ -2911,7 +3001,7 @@ class TagLab(QMainWindow):
 
         if self.activeviewer.tools.tool == "MATCH":
 
-            if type == 'all':
+            if type in ('all', 'to check'):
                 for b in self.viewerplus.annotations.seg_blobs:
                     self.viewerplus.setBlobVisible(b, True)
                 for b in self.viewerplus2.annotations.seg_blobs:
@@ -3074,6 +3164,7 @@ class TagLab(QMainWindow):
         N = len(self.project.images)
         if index1 == -1 or index1 >= N:
             return
+        self.matchReview.tableChanged()
 
         # store view parameters
         self.storeCurrentViewsParameters()
@@ -3117,6 +3208,7 @@ class TagLab(QMainWindow):
         N = len(self.project.images)
         if index2 == -1 or index2 >= N:
             return
+        self.matchReview.tableChanged()
 
         # store view parameters
         self.storeCurrentViewsParameters()
@@ -3202,6 +3294,7 @@ class TagLab(QMainWindow):
             self.gridWidget.close()
             self.gridWidget = None
 
+        self.matchReview.tableChanged()
         self.viewerplus.clear()
         self.viewerplus2.clear()
         self.mapviewer.clear()
@@ -3601,11 +3694,28 @@ class TagLab(QMainWindow):
         """
         viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
         if self.btnReview.isChecked():
-            if viewer.image is None or not viewer.review.start():
+            if self.reviewsMatches():
+                if not self.matchReview.start():
+                    self.btnReview.setChecked(False)
+            elif viewer.image is None or not viewer.review.start():
                 self.btnReview.setChecked(False)
         else:
+            self.matchReview.stop()
             for other in (self.viewerplus, self.viewerplus2):
                 other.review.stop()
+
+    def reviewsMatches(self):
+        """
+        Whether the review is of the matches: with split screen, the comparison table and the matching tool.
+        """
+        return self.split_screen_flag and self.activeviewer is not None and self.activeviewer.tools.tool == "MATCH" \
+            and self.matchReview.shownTable() is not None
+
+    def stopMatchReview(self):
+        self.matchReview.stop()
+
+    def matchReviewChanged(self, *args):
+        self.matchReview.changed()
 
     def viewerUnderReview(self):
         """
@@ -3621,14 +3731,26 @@ class TagLab(QMainWindow):
             for other in (self.viewerplus, self.viewerplus2):
                 if other.review is not controller and other.review.active:
                     other.review.stop()
+            if controller is not self.matchReview and self.matchReview.active:
+                self.matchReview.stop()
 
-        self.btnReview.setChecked(self.viewerplus.review.active or self.viewerplus2.review.active)
+        self.btnReview.setChecked(self.viewerplus.review.active or self.viewerplus2.review.active or
+                                  self.matchReview.active)
 
     def reviewNext(self, backwards=False):
         """
         Go on with the review, or back, whatever tool is in use.
         """
+        if self.matchReview.active:
+            if backwards:
+                self.matchReview.back()
+            else:
+                self.matchReview.next()
+            return
         viewer = self.viewerUnderReview()
+        if viewer is None and self.reviewsMatches():
+            self.matchReview.start()
+            return
         if viewer is None:
             viewer = self.activeviewer
         if viewer is None or viewer.image is None:
@@ -4738,6 +4860,8 @@ class TagLab(QMainWindow):
         # project it replaces: that ended the loading of a project half way, saying it could not be loaded
         for viewer in (self.viewerplus, self.viewerplus2):
             connectOnce(self.project.blobClassChangedByGenet, viewer.updateBlobClass)
+        connectOnce(self.project.correspTableChanged, self.matchReview.changed)
+        connectOnce(self.project.blobClassChanged, self.matchReviewChanged)
         for viewer in (self.viewerplus, self.viewerplus2):
             connectOnce(self.project.blobClassChanged, viewer.tools.tools["IDENTIFY"].classChanged)
             connectOnce(self.project.blobClassChanged, viewer.review.classChanged)

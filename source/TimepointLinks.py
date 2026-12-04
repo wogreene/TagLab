@@ -89,6 +89,7 @@ class Link(object):
         self.kind = kind          # "on" or "near"
         self.overlap = overlap    # share of the new region on the old one
         self.gap = gap            # mm between them
+        self.rival = None         # for one that is near: mm to the next nearest old region, if any is near too
 
 
 def maskOf(blob):
@@ -126,7 +127,7 @@ def findLinks(olds, news, pixel_size, share=SHARE, near_mm=NEAR_MM, larger=NEAR_
     """
     The links between the old regions (OldRegion, already where they are on the new map) and the new ones.
     """
-    search = int(round(SEARCH_MM / pixel_size))
+    search = int(round(max(SEARCH_MM, 2 * near_mm) / pixel_size))
     near = near_mm / pixel_size
 
     # the old regions, by cells of the map, to find those around a new one quickly
@@ -156,7 +157,7 @@ def findLinks(olds, news, pixel_size, share=SHARE, near_mm=NEAR_MM, larger=NEAR_
         area_new = float(mine.sum())
         distance = cv2.distanceTransform(1 - mine, cv2.DIST_L2, 3)
 
-        found, closest = [], None
+        found, closest, gaps = [], None, []
         for i in candidates:
             old = olds[i]
             ot, ol, ow, oh = old.box
@@ -176,12 +177,15 @@ def findLinks(olds, news, pixel_size, share=SHARE, near_mm=NEAR_MM, larger=NEAR_
                     continue
             gap = float(distance[theirs > 0].min()) if shared == 0 else 0.0
             if gap <= near and area_new <= larger * max(old.area, painted):
+                gaps.append(gap * pixel_size)
                 if closest is None or gap < closest.gap / pixel_size:
                     closest = Link(old, new, "near", shared / area_new, gap * pixel_size)
 
         if found:
             links += found
         elif closest is not None:
+            gaps.sort()
+            closest.rival = gaps[1] if len(gaps) > 1 else None
             theirs = np.zeros((wh, ww), np.uint8)
             closest.old.paint(theirs, wl, wt)
             away = cv2.distanceTransform(1 - theirs, cv2.DIST_L2, 3)

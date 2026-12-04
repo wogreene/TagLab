@@ -25,6 +25,8 @@ from pathlib import Path
 from source.Image import Image
 from source.Blob import Blob
 
+TO_CHECK = "To check"
+
 path = Path(__file__).parent.absolute()
 imdir = str(path)
 imdir =imdir.replace('source', '')
@@ -140,6 +142,25 @@ class TableModel(QAbstractTableModel):
             return QAbstractTableModel.flags(self, index)
 
 
+class MatchFilter(QSortFilterProxyModel):
+    """
+    Sorts the table, and filters it by the action of its rows, or by the regions given (those to check).
+    """
+
+    def __init__(self, parent=None):
+        super(MatchFilter, self).__init__(parent)
+        self.regions = None      # (source ids, target ids) of the rows shown, or None for all
+
+    def filterAcceptsRow(self, row, parent):
+        if self.regions is not None:
+            data = self.sourceModel()._data
+            if row >= len(data):
+                return False
+            sources, targets = self.regions
+            return int(data.iloc[row, 1]) in sources or int(data.iloc[row, 2]) in targets
+        return super(MatchFilter, self).filterAcceptsRow(row, parent)
+
+
 class ComboBoxItemDelegate(QStyledItemDelegate):
 
     def __init__(self, parent = None):
@@ -222,6 +243,7 @@ class QtComparePanel(QWidget):
         self.comboboxFilter.addItem("Dead")
         self.comboboxFilter.addItem("Grow")
         self.comboboxFilter.addItem("Shrink")
+        self.comboboxFilter.addItem("To check")
 
         self.comboboxAreaMode = QComboBox()
         self.comboboxAreaMode.setMinimumWidth(80)
@@ -320,6 +342,8 @@ class QtComparePanel(QWidget):
         self.sourceImg = None
         self.targetImg = None
         self.sortfilter = None
+        # the review of the matches, which tells which are to be checked
+        self.review = None
 
     def openContextMenu(self, position):
 
@@ -369,7 +393,7 @@ class QtComparePanel(QWidget):
             if self.model is None:
 
                 self.model = TableModel(self.correspondences)
-                self.sortfilter = QSortFilterProxyModel(self)
+                self.sortfilter = MatchFilter(self)
                 self.sortfilter.setSourceModel(self.model)
                 self.sortfilter.setSortRole(Qt.UserRole)
                 self.data_table.setModel(self.sortfilter)
@@ -398,6 +422,8 @@ class QtComparePanel(QWidget):
                 self.data_table.update()
 
                 self.data_table.setStyleSheet("QHeaderView::section { background-color: rgb(40,40,40) }")
+                self.data_table.horizontalHeader().sortIndicatorChanged.connect(self.sortChanged)
+                self.refilter()
             else:
                 self.updateTable(self.correspondences)
 
@@ -434,6 +460,7 @@ class QtComparePanel(QWidget):
         self.model._data = self.model.correspondences.data
         self.sortfilter.endResetModel()
         self.model.endResetModel()
+        self.refilter()
 
         self.data_table.horizontalHeader().showSection(0)
         self.data_table.update()
@@ -450,6 +477,7 @@ class QtComparePanel(QWidget):
         self.model.correspondences = corr
         self.sortfilter.endResetModel()
         self.model.endResetModel()
+        self.refilter()
 
         self.data_table.horizontalHeader().showSection(0)
         self.data_table.update()
@@ -509,14 +537,39 @@ class QtComparePanel(QWidget):
         if self.data is None:
             return
 
-        if txt == 'All':
+        if txt == TO_CHECK:
+            self.sortfilter.setFilterRegExp(QRegExp())
+            self.refilter()
+        elif txt == 'All':
+            self.sortfilter.regions = None
             self.sortfilter.setFilterRegExp(QRegExp())
         else:
+            self.sortfilter.regions = None
             self.sortfilter.setFilterKeyColumn(6)
             self.sortfilter.setFilterRegExp(txt.lower())
             self.sortfilter.setFilterRole(Qt.DisplayRole)
 
         self.filterChanged.emit(txt.lower())
+        if self.review is not None:
+            self.review.filterChanged()
+
+    def sortChanged(self, column=None, order=None):
+        if self.review is not None:
+            self.review.filterChanged()
+
+    def refilter(self):
+        """
+        The rows to check are those of the matches flagged and not looked at yet: they change as the review goes on.
+        """
+        if self.sortfilter is None or self.correspondences is None:
+            return
+        if self.comboboxFilter.currentText() != TO_CHECK or self.review is None:
+            if self.sortfilter.regions is not None:
+                self.sortfilter.regions = None
+                self.sortfilter.invalidateFilter()
+            return
+        self.sortfilter.regions = self.review.toCheck(self.correspondences)
+        self.sortfilter.invalidateFilter()
 
 
 
