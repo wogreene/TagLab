@@ -440,7 +440,7 @@ class Correspondences(object):
 
         for i in set(born):
             blob = self.target.annotations.blobById(i)
-            row = [-1, -1, blob.id, 0.0, self.area_in_sq_cm(blob.area, False), blob.class_name, "dead", "none"]
+            row = [-1, -1, blob.id, 0.0, self.area_in_sq_cm(blob.area, False), blob.class_name, "born", "none"]
             df = pd.DataFrame([row], columns=self.data.columns)
             self.data = pd.concat([self.data, df])
 
