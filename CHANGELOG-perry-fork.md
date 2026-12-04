@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and three commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and five commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,10 +11,10 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 103 besides merges, those for this document and for version numbers included |
-| **Diff** | +17768 / −1120 across 97 files against `aea51ca`, this document aside |
-| **New dependencies** | none — `install.py` and `dependencies.md` untouched |
-| **New model files** | one, needed only by Identify Corals and not in the repository |
+| **Commits** | 105 besides merges, those for this document and for version numbers included |
+| **Diff** | +17939 / −1129 across 99 files against `aea51ca`, this document aside |
+| **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
+| **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
 
 Each entry is labelled:
@@ -106,6 +106,7 @@ Each entry is labelled:
 | **Distribution** | | |
 | Forced-update lockout disabled | FORK ONLY | `fed07dc` |
 | `update.py` rewritten | FORK ONLY | `a1a567e`, `dca9556` |
+| Identify Corals network downloaded on install and update | FORK ONLY | `e3ea76d` |
 
 ---
 
@@ -1178,6 +1179,19 @@ actually deleted anything. Had it worked as written, it would have removed `cora
 project folder kept inside the TagLab directory. Our version verifies the download into a temporary
 folder before writing anything, overwrites only shipped files, and lists rather than removes
 leftovers. It also drops the `distutils` import, which is gone in Python 3.12.
+
+### The network of Identify Corals is downloaded on install and update — FORK ONLY (`e3ea76d`)
+
+`models/coral_identifier.pth` (183 MB) is kept out of the repository, so `install.py` and `update.py`
+fetch it from our Dropbox when it is missing, through `taglab_downloads.py`, which uses the standard
+library only. The Caribbean dictionary is fetched the same way if it is missing, and never written
+over. A download goes to a temporary file and is kept only once it is complete and is the file rather
+than an error page.
+
+After an update, `update.py` runs the new version's download check, so a file a new version needs
+arrives in the same run; an installation older than this commit needs to run it twice, once.
+`update.py --networks` only fetches what is missing. The README describes installing this fork
+from its zip.
 
 ---
 
