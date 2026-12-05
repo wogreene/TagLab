@@ -633,6 +633,8 @@ class SweepController(QObject):
             if on_cell:
                 actions.append(("Flag", self.flag))
         actions.append(("Back (Shift+Tab)", self.goBack))
+        if done + flagged > 0:
+            actions.append(("Start over", self.startOver))
         if self.show_fog and self.coverage.gaps(zoom):
             actions.append(("Next gap", self.nextGap))
         if self.show_more or self.show_fog:
@@ -723,6 +725,31 @@ class SweepController(QObject):
         if self.isOn() and self.sweep.back():
             self.save()
             self.goToCell()
+
+    def startOver(self):
+        """
+        All the cells to do again, from the first, and nothing looked at.
+        """
+        if not self.isOn():
+            return
+        done, flagged = self.sweep.count(DONE), self.sweep.count(FLAGGED)
+        if done + flagged == 0:
+            return
+        what = "{:d} {:s} done".format(done, "cell" if done == 1 else "cells")
+        if flagged:
+            what += " and {:d} flagged".format(flagged)
+        answer = QMessageBox.question(self.viewer, "Guided Sweep",
+                                      "Start the sweep over from the first cell? The " + what + " will have to be "
+                                      "gone over again, and what has been looked at is forgotten.",
+                                      QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+        self.sweep.restart()
+        self.coverage.reset()
+        self.save()
+        if self.show_fog:
+            self.drawFog()
+        self.goToCell()
 
     def startHere(self):
         """

@@ -92,7 +92,6 @@ class Sweep(object):
 
         self.states = np.zeros((self.rows, self.columns), np.uint8)
         self.current = 0
-        self.visited = []          # the cells left behind, to go back to
 
     # ------------------------------------------------------------------ cells
 
@@ -185,18 +184,14 @@ class Sweep(object):
         return True
 
     def go(self, index):
-        if index != self.current:
-            self.visited.append(self.current)
-            self.current = index
+        self.current = index
 
     def back(self):
         """
-        Return to the cell before, whatever its state. Returns False if there is none.
+        Return to the cell before this one along the way, whatever its state: one cell, wherever the sweep was before
+        (going back through the cells gone to would return to the first after a jump). Returns False if there is
+        none.
         """
-        if self.visited:
-            self.current = self.visited.pop()
-            return True
-
         for index in range(self.current - 1, -1, -1):
             if self.state(index) != BLANK:
                 self.current = index
@@ -205,7 +200,6 @@ class Sweep(object):
 
     def restart(self):
         self.states[self.states != BLANK] = TODO
-        self.visited = []
         self.current = 0
         self.skipBlank()
 
