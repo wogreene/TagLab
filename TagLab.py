@@ -112,6 +112,8 @@ from source.QtBreakLinksDialog import QtBreakLinksDialog
 from source.QtAutoMatchDialog import QtAutoMatchDialog
 import source.AutoMatch as AutoMatch
 from source.QtMatchReview import MatchReview
+from source.QtPointCount import PointCount
+from source.PointCodes import PointCodes
 from source.QtDictionaryWidget import QtDictionaryWidget
 from source.QtRegionAttributesWidget import QtRegionAttributesWidget
 from source.QtShapefileAttributeWidget import QtAttributeWidget
@@ -645,6 +647,8 @@ class TagLab(QMainWindow):
         self.compare_panel.areaModeChanged[str].connect(self.updateAreaMode)
         self.compare_panel.data_table.clicked.connect(self.showConnectionCluster)
         self.matchReview = MatchReview(self)
+        self.pointCount = PointCount(self)
+        PointCodes.load(self.taglab_dir)
         self.compare_panel.review = self.matchReview
         self.matchReview.switched.connect(self.reviewSwitched)
 
@@ -1721,6 +1725,14 @@ class TagLab(QMainWindow):
         samplePointsAct.setStatusTip("Sample Points This Map")
         samplePointsAct.triggered.connect(self.chooseSampling)
 
+        pointCountAct = QAction("Point Count (P)", self)
+        pointCountAct.setStatusTip("Go through the points of the map, giving each a point-count code with its key")
+        pointCountAct.triggered.connect(self.togglePointCount)
+
+        pointCodesAct = QAction("Point-Count Codes...", self)
+        pointCodesAct.setStatusTip("Choose the file of the point-count codes")
+        pointCodesAct.triggered.connect(self.choosePointCodes)
+
         self.importViscorePointsAct = QAction("Import Viscore Point Annotations", self)
         self.importViscorePointsAct.setStatusTip("Import Point Annotations From .CSV")
         self.importViscorePointsAct.triggered.connect(self.importViscorePointAnn)
@@ -1748,6 +1760,8 @@ class TagLab(QMainWindow):
         self.pointmenu = menubar.addMenu("&Points")
         self.pointmenu.setStyleSheet(styleMenu)
         self.pointmenu.addAction(samplePointsAct)
+        self.pointmenu.addAction(pointCountAct)
+        self.pointmenu.addAction(pointCodesAct)
         self.pointmenu.addSeparator()
         self.pointmenu.addAction(self.importViscorePointsAct)
         self.pointmenu.addAction(self.importCoralNetPointsAct)
@@ -2383,6 +2397,10 @@ class TagLab(QMainWindow):
 
         logfile.info(msg)
 
+        # in point-count mode the keys of the codes give them
+        if self.pointCount.keyPressed(event):
+            return
+
         # without a map the buttons of the tools are disabled, and so are their keys
         tool_keys = (Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5, Qt.Key_6, Qt.Key_7, Qt.Key_8, Qt.Key_9, Qt.Key_0, Qt.Key_I, Qt.Key_T, Qt.Key_K)
         if event.key() in tool_keys and len(self.project.images) == 0:
@@ -2570,6 +2588,10 @@ class TagLab(QMainWindow):
         elif event.key() == Qt.Key_I and not (modifiers & Qt.ControlModifier):
             # ACTIVATE "ISOLATE CLICKER" TOOL
             self.isolateClicker()
+
+        elif event.key() == Qt.Key_P and not (modifiers & (Qt.ControlModifier | Qt.AltModifier)):
+            # POINT-COUNT MODE
+            self.togglePointCount()
 
         elif event.key() == Qt.Key_V and not (modifiers & Qt.ControlModifier):
             # NEXT REGION TO REVIEW
@@ -3291,6 +3313,7 @@ class TagLab(QMainWindow):
 
     def resetAll(self):
 
+        self.pointCount.stop()
         if self.gridWidget is not None:
             self.gridWidget.close()
             self.gridWidget = None
@@ -3689,10 +3712,50 @@ class TagLab(QMainWindow):
             viewer.colours.showOriginal(original)
 
     @pyqtSlot()
+    def togglePointCount(self):
+        """
+        Start point-count mode on the map in use, or end it.
+        """
+        if self.pointCount.active:
+            self.pointCount.stop()
+            return
+        if self.btnReview.isChecked():
+            self.btnReview.setChecked(False)
+            self.toggleReview()
+        self.pointCount.start()
+
+    def pointCountChanged(self, *args):
+        self.pointCount.classChanged()
+
+    @pyqtSlot()
+    def choosePointCodes(self):
+        """
+        Use the point-count codes of another file.
+        """
+        start = PointCodes.path or os.path.join(self.taglab_dir, "dictionaries")
+        filename, _ = QFileDialog.getOpenFileName(self, "Point-count codes", start,
+                                                  "Point-count codes (*.tsv *.txt);;All files (*)")
+        if not filename:
+            return
+        found = PointCodes.choose(self.taglab_dir, filename)
+        text = "{:d} point-count codes, from {:s}.".format(len(PointCodes.codes), PointCodes.path)
+        if PointCodes.problems:
+            text += "\n\n" + "\n".join(PointCodes.problems[:8])
+        if not found:
+            text = "No codes were found in {:s}.\n\n".format(filename) + "\n".join(PointCodes.problems[:8])
+            PointCodes.choose(self.taglab_dir, "")
+        QMessageBox.information(self, self.TAGLAB_VERSION, text)
+        for viewer in (self.viewerplus, self.viewerplus2):
+            if viewer.image is not None:
+                viewer.drawAllPointsAnn()
+        self.pointCount.codesChanged()
+
     def toggleReview(self):
         """
         Switch the review on or off.
         """
+        if self.btnReview.isChecked() and self.pointCount.active:
+            self.pointCount.stop()
         viewer = self.activeviewer if self.activeviewer is not None else self.viewerplus
         if self.btnReview.isChecked():
             if self.reviewsMatches():
@@ -3742,6 +3805,8 @@ class TagLab(QMainWindow):
         """
         Go on with the review, or back, whatever tool is in use.
         """
+        if self.pointCount.active:
+            self.pointCount.stop()
         if self.matchReview.active:
             if backwards:
                 self.matchReview.back()
@@ -4863,6 +4928,7 @@ class TagLab(QMainWindow):
             connectOnce(self.project.blobClassChangedByGenet, viewer.updateBlobClass)
         connectOnce(self.project.correspTableChanged, self.matchReview.changed)
         connectOnce(self.project.blobClassChanged, self.matchReviewChanged)
+        connectOnce(self.project.pointClassChanged, self.pointCountChanged)
         for viewer in (self.viewerplus, self.viewerplus2):
             connectOnce(self.project.blobClassChanged, viewer.tools.tools["IDENTIFY"].classChanged)
             connectOnce(self.project.blobClassChanged, viewer.review.classChanged)

@@ -16,6 +16,7 @@ from source.Blob import Blob
 from source.Channel import Channel
 from source.Label import Label
 from source.Point import Point
+from source.PointCodes import PointCodes
 from source.Correspondences import Correspondences
 from source.Genet import Genet
 from source.Grid import Grid
@@ -508,6 +509,11 @@ class Project(QObject):
         if blob.class_name == "Empty":
             return brush
 
+        # a point-count code: its colour, and no class of the dictionary is made for it
+        code = PointCodes.get(blob.class_name) if isinstance(blob, Point) else None
+        if code is not None:
+            return QBrush(QColor(code.color[0], code.color[1], code.color[2], 200))
+
         if not blob.class_name in self.labels:
             print("Missing label for " + blob.class_name + ". Creating one.")
             self.labels[blob.class_name] = Label(blob.class_name, blob.class_name, fill=[255, 0, 0])
@@ -522,10 +528,10 @@ class Project(QObject):
         if id is None:
             return
 
-        if not id in self.labels:
-            print("WARNING! Unknown label: " + id)
-
         lbl = self.labels.get(id)
+        # point-count codes are not in the dictionary, and are shown
+        if lbl is None:
+            return True
         return lbl.visible
 
     def orderImagesByAcquisitionDate(self):

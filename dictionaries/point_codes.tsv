@@ -1,0 +1,19 @@
+# Point-count codes: the classes of points, apart from the classes of regions in the dictionary.
+# One code per line, separated by tabs. key: the key that gives a point the code in point-count mode (a letter or
+# a digit; [ and ] move between points). color: of the point, as #RRGGBB. Lines starting with # are left out.
+# To change the codes, copy this file, edit the copy and choose it in Points > Point-Count Codes: update.py
+# writes over this one.
+code	name	group	key	color
+CCA	crustose coralline algae	CCA	C	#E87AB4
+TA	turf algae	TA	T	#A3A83C
+FMA	fleshy macroalgae	ALG	F	#2E8B3A
+CMA	calcareous macroalgae	ALG	M	#8FD36B
+CYAN	cyanobacteria	CYAN	Y	#8E2C7A
+PEY	peyssonnelid	ALG	P	#B5452F
+SPON	sponge	INV	S	#F0952A
+LC	live coral	LC	L	#F5D63D
+OINV	other invertebrate	INV	O	#6FB4E8
+ART	image artifact	ART	R	#9A9A9A
+SAND	sand	SAND	D	#EDE0B8
+AINV	aggressive invertebrate	INV	A	#2F4FC2
+OTH	other	OTH	H	#505050
