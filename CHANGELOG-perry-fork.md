@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and five commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and seven commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 105 besides merges, those for this document and for version numbers included |
-| **Diff** | +17939 / −1129 across 99 files against `aea51ca`, this document aside |
+| **Commits** | 107 besides merges, those for this document and for version numbers included |
+| **Diff** | +18643 / −1132 across 102 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -96,6 +96,7 @@ Each entry is labelled:
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
 | Median depth and height of colonies | DISCUSS | `e7d4be2` |
+| Point-count mode, with codes of its own | DISCUSS | `743b7af` |
 | Classes, and links, from another timepoint | DISCUSS | `ef10d40` |
 | Automatic matching by nearness, flagged and reviewed | DISCUSS | `f8b7361` |
 | Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd` |
@@ -554,6 +555,24 @@ left to the user. The other regions are identified with the mix of classes of th
 **Upstream:** `QtTablePanel` goes through every row with `iterrows` each time a region changes class.
 For 629 of 1,187 regions that took 17 s, and the information panel was rebuilt each time too. The row is
 looked up and the panel shows the last change only: about 1 s.
+
+### Point-count mode, with codes of its own — DISCUSS (`743b7af`)
+
+**Upstream:** a point is labelled from the data table — `↓` to step, `A` to give it the class chosen in
+the labels panel, and the dictionary scrolled to change class (`5f2f776` made that work at all).
+
+That is slow for hundreds of points, and point-count categories (turf, CCA, sand…) are not the coral
+classes the regions are outlined with. Point-count mode (`P`) steps through the points on the map and
+gives each a code with one key: the code's letter, or its button in the panel, assigns and moves on;
+`]` skips, `[` goes back, `Esc` ends it, and `Ctrl+Z` undoes. Points are visited along rows of
+alternate direction so each step is short, already-coded points are skipped unless asked for, region
+fills are hidden while counting, and the place reached is kept in the map's metadata.
+
+The codes are read from a tab-separated file of the installation (`dictionaries/point_codes.tsv`:
+code, name, group, key, colour), not from the project's dictionary, so one project holds both its coral
+classes and its point codes without switching dictionaries. A point keeps its code as its class name,
+which stock TagLab reads and exports as it is; it only draws such points red. The code keys exist
+only in the mode, so no shortcut changes outside it.
 
 ---
 
