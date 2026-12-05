@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and seven commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and nine commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -11,8 +11,8 @@ was done since 5 November after it; the sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 107 besides merges, those for this document and for version numbers included |
-| **Diff** | +18643 / −1132 across 102 files against `aea51ca`, this document aside |
+| **Commits** | 109 besides merges, those for this document and for version numbers included |
+| **Diff** | +18664 / −1132 across 102 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -99,7 +99,7 @@ Each entry is labelled:
 | Point-count mode, with codes of its own | DISCUSS | `743b7af` |
 | Classes, and links, from another timepoint | DISCUSS | `ef10d40` |
 | Automatic matching by nearness, flagged and reviewed | DISCUSS | `f8b7361` |
-| Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd` |
+| Guided sweep, and what has been looked at | DISCUSS | `14b5cc5`, `23483bd`, `43c574e` |
 | Colors adjusted as a map is shown | DISCUSS | `86339fe` |
 | Statistics report as a PDF | DISCUSS | `cb70294`, `1a86d54`, `24c1d35` |
 | Four-letter coral codes in the labels panel | DISCUSS | `7ac985c` |
@@ -622,11 +622,13 @@ own frame, and the region and point filters use it.
 
 ## Covering a map
 
-### A guided sweep, and what has been looked at — DISCUSS (`14b5cc5`, `23483bd`)
+### A guided sweep, and what has been looked at — DISCUSS (`14b5cc5`, `23483bd`, `43c574e`)
 
 The working area (rotated or not) or the whole map is divided into cells, gone through one by one, back
-and forth, while any tool is in use. `Tab` marks the cell done and moves on, `Shift+Tab` goes back.
-Cells can be flagged to return to at the end; those without imagery are left out. `Tab` marks nothing
+and forth, while any tool is in use. `Tab` marks the cell done and moves on, `Shift+Tab` goes back
+one cell along the way (not through the cells gone to, which after a jump led back to the first).
+Cells can be flagged to return to at the end; those without imagery are left out. The panel has a
+Start over button once a cell is done, which asks first. `Tab` marks nothing
 when the view is not on the cell, and is left alone in text fields. Progress is in the metadata of the
 map, and the map preview shows it.
 
