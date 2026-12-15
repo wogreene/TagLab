@@ -170,6 +170,23 @@ class Progress(object):
             self.restart()
 
 
+class PointProgress(Progress):
+    """
+    How far the review of points has got: their ids are strings, made from where they are.
+    """
+
+    def toDict(self):
+        return {"checked": sorted(str(i) for i in self.checked),
+                "current": str(self.current) if self.current is not None else None}
+
+    def readDict(self, data):
+        try:
+            self.checked = set(str(i) for i in data.get("checked", []))
+            self.current = str(data["current"]) if data.get("current") is not None else None
+        except (AttributeError, TypeError, ValueError):
+            self.restart()
+
+
 class ReviewQueue(Progress):
     """
     The regions to review, in order.

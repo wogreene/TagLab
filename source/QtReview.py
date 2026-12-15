@@ -22,8 +22,9 @@ Going over what the tools have put up for review, with any tool in use.
 """
 
 from PyQt5.QtCore import QObject, QPointF, QRect, Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QRectF
 from PyQt5.QtGui import QBrush, QColor, QCursor, QPainterPath, QPen, QPolygonF
-from PyQt5.QtWidgets import QMenu
+from PyQt5.QtWidgets import QGraphicsItem, QGraphicsPathItem, QMenu
 
 from source.Blob import Blob
 from source.ClassCodes import class_code
@@ -102,6 +103,36 @@ class DeadSource(Source):
         return self.tool().deadBox(item)
 
 
+class MissingSource(Source):
+    """
+    The points of the Isolate Clicker that gave no outline: corals to outline with another tool.
+    """
+
+    def progress(self):
+        return self.tool().session().missing
+
+    def items(self):
+        return self.tool().missingToReview()
+
+    def all(self):
+        return self.tool().missingCorals()
+
+    def box(self, item):
+        return self.tool().missingBox(item)
+
+
+def pointMarkPath(radius=14, gap=5, arm=28):
+    """
+    A ring and a cross, in pixels of the screen.
+    """
+    path = QPainterPath()
+    path.addEllipse(QRectF(-radius, -radius, 2 * radius, 2 * radius))
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        path.moveTo(QPointF(dx * gap, dy * gap))
+        path.lineTo(QPointF(dx * arm, dy * arm))
+    return path
+
+
 class QtReviewPanel(QtSweepPanel):
     """
     A narrow panel that keeps off the region being reviewed and off the other panels.
@@ -149,9 +180,11 @@ class ReviewController(QObject):
         self.shown = ALL
         self.source = None       # what is being reviewed is from here
         self.last = None         # or was, before there was nothing left
-        self.mark = None
+        self.marks = []
 
-        self.sources = [Source(viewer, "ISOLATE", OUTLINES, "uncertain outlines"),
+        # the corals left without an outline come first: they are the most work
+        self.sources = [MissingSource(viewer, "ISOLATE", OUTLINES, "corals without an outline"),
+                        Source(viewer, "ISOLATE", OUTLINES, "uncertain outlines"),
                         Source(viewer, "SEED", OUTLINES, "uncertain outlines"),
                         ClassSource(viewer, "IDENTIFY", CLASSES, "uncertain classes"),
                         DeadSource(viewer, "SEED", DEAD, "likely dead")]
@@ -343,7 +376,7 @@ class ReviewController(QObject):
         An outline that was looked at is not shown again because another tool also put it up for review.
         """
         for source in self.sources:
-            if source.kind == OUTLINES and source is not self.source:
+            if source.kind == OUTLINES and source is not self.source and not isinstance(source, MissingSource):
                 progress = source.progress()
                 if blob.id in progress.places and isAt(blob, progress.places[blob.id]):
                     progress.checked.add(blob.id)
@@ -416,7 +449,7 @@ class ReviewController(QObject):
             return
 
         for source in self.sources:
-            if source.kind == DEAD:
+            if source.kind == DEAD or isinstance(source, MissingSource):
                 continue
             progress = source.progress()
             pieces = []
@@ -442,15 +475,19 @@ class ReviewController(QObject):
 
     def unmark(self):
 
-        if self.mark is not None:
-            self.viewer.scene.removeItem(self.mark)
-            self.mark = None
+        for item in self.marks:
+            if item.scene() is not None:
+                item.scene().removeItem(item)
+        self.marks = []
 
     def drawMark(self, item):
         """
-        A dead colony has no region to be selected.
+        A dead colony, or a coral without an outline, has no region to be selected.
         """
         self.unmark()
+        if isinstance(self.source, MissingSource):
+            self.drawPointMark(item.point)
+            return
         contour, holes, _ = self.source.tool().placedOutlines()[item.id]
         path = QPainterPath()
         for points in [contour] + holes:
@@ -458,8 +495,39 @@ class ReviewController(QObject):
             path.closeSubpath()
         pen = QPen(QColor(255, 60, 60), 3, Qt.DashLine)
         pen.setCosmetic(True)
-        self.mark = self.viewer.scene.addPath(path, pen, QBrush(Qt.NoBrush))
-        self.mark.setZValue(6)
+        mark = self.viewer.scene.addPath(path, pen, QBrush(Qt.NoBrush))
+        mark.setZValue(6)
+        self.marks.append(mark)
+
+    def drawPointMark(self, point):
+        """
+        An orange ring and cross on the point, the same on the screen at any zoom, and its line if it was dragged.
+        """
+        x, y = point.center()
+        for color, width in ((QColor(0, 0, 0, 200), 4), (QColor(255, 140, 0), 2)):
+            pen = QPen(color, width)
+            pen.setCosmetic(True)
+            if point.isLine():
+                line = self.viewer.scene.addLine(point.x, point.y, point.x2, point.y2, pen)
+                line.setZValue(6)
+                self.marks.append(line)
+            mark = QGraphicsPathItem(pointMarkPath())
+            mark.setPen(pen)
+            mark.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
+            mark.setPos(QPointF(x, y))
+            mark.setZValue(6)
+            self.viewer.scene.addItem(mark)
+            self.marks.append(mark)
+
+    def notCoral(self):
+        """
+        The point in orange is not on a coral: it goes.
+        """
+        item = self.current()
+        if item is None or not isinstance(self.source, MissingSource) or self.refuse():
+            return
+        self.source.tool().removeMissing(item)
+        self.next()
 
     # ------------------------------------------------------------------ the panel
 
@@ -492,9 +560,16 @@ class ReviewController(QObject):
                 for name, chance in self.choices(blob):
                     actions.append(("{:s}  {:.0f}%".format(class_code(name), 100 * chance),
                                     lambda n=name: self.choose(n)))
+            elif isinstance(self.source, MissingSource):
+                if self.source.tool().isOutlined(item.point):
+                    text += "Outlined."
+                else:
+                    text += "The Isolate Clicker found no outline here.<br/>Outline it with any tool, then Next."
             else:
                 text += "Colony {:d} of {:s}.<br/>Next if it is dead.".format(item.id, self.source.tool().sourceImage().name)
             actions.append(("Next (V)", self.next))
+            if isinstance(self.source, MissingSource) and not self.source.tool().isOutlined(item.point):
+                actions.append(("Not a coral", self.notCoral))
 
         actions.append(("Back (Shift+V)", self.back))
         if blob is not None and self.linked(blob):

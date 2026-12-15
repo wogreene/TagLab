@@ -36,7 +36,7 @@ from source import Device
 from source.IsolateSegmenter import IsolatePoint, IsolateSegmenter, MAX_CROP_PX, componentAt
 from source.genutils import qimageToNumpyArray
 from source.Mask import checkIntersection, paintMask
-from source.ReviewQueue import OUTLINES, ReviewQueue, store, stored
+from source.ReviewQueue import OUTLINES, PointProgress, ReviewQueue, store, stored
 from source.tools.Tool import Tool
 
 # The score of an outline is an estimate of its overlap (IoU) with the one that would be drawn by hand. On 900 corals,
@@ -63,6 +63,9 @@ NEIGHBOURS = 60
 # the points are written to disk this long after the last change (ms)
 SAVE_DELAY = 1500
 
+# a point that gave no outline is reviewed in a view this wide (mm), or around its line
+MISSING_VIEW_MM = 200.0
+
 
 class IsolateSession(object):
     """
@@ -77,6 +80,7 @@ class IsolateSession(object):
         self.done = []       # what can be undone, in order
         self.runs = []       # (undo operation, points it consumed, regions to review, what else it did)
         self.review = ReviewQueue()      # the regions to review, the worst of each run first
+        self.missing = PointProgress()   # the review of the points that gave no outline
 
     def add(self, point):
         self.points.append(point)
@@ -92,6 +96,16 @@ class IsolateSession(object):
 
     def isSkipped(self, point):
         return any(p is point for p in self.skipped)
+
+
+class MissingCoral(object):
+    """
+    A point that gave no outline, as something to review: a coral to outline with another tool.
+    """
+
+    def __init__(self, point):
+        self.point = point
+        self.id = ",".join("{:.1f}".format(v) for v in point.toList())
 
 
 class Proposal(object):
@@ -236,6 +250,7 @@ class IsolateClicker(Tool):
         data = stored(self.viewerplus.image, self.TAG)
         session.review.readDict(data)
         self.loadSkipped(session, data)
+        session.missing.readDict(data.get("missing", {}))
 
     def keepReview(self):
         """
@@ -254,6 +269,9 @@ class IsolateClicker(Tool):
         data = session.review.toDict()
         # the points in orange
         data["skipped"] = [point.toList() for point in session.skipped]
+        ids = set(MissingCoral(point).id for point in session.skipped)
+        session.missing.checked &= ids
+        data["missing"] = session.missing.toDict()
         return data
 
     def loadSkipped(self, session, data):
@@ -336,6 +354,7 @@ class IsolateClicker(Tool):
     def activate(self):
 
         self.active = True
+        self.dropOutlined()
         self.drawMarkers()
         self.updatePanel()
 
@@ -439,7 +458,8 @@ class IsolateClicker(Tool):
         n = len(session.points)
         text = "<p><b>{:d} {:s}</b>".format(n, "point" if n == 1 else "points")
         if session.skipped:
-            text += "<br/>{:d} in orange gave no outline: drag across them".format(len(session.skipped))
+            text += "<br/>{:d} in orange gave no outline: outline them with any tool, going through them with " \
+                    "the review (V), or drag across them".format(len(session.skipped))
         text += "</p>"
 
         actions = []
@@ -629,6 +649,7 @@ class IsolateClicker(Tool):
         session = self.session()
         if self.isRunning() or session is None:
             return
+        self.dropOutlined()
         points = self.pointsToRun()
         if not points:
             self.viewerplus.showWarning(self.nothingToRun())
@@ -836,6 +857,8 @@ class IsolateClicker(Tool):
                 consumed.append(point)
                 session.remove(point)
         session.skipped = [point for point, _ in outlines if any(point is p for p in session.points)]
+        # those that failed again are to be reviewed again
+        session.missing.restart()
         session.done = []
         session.undone = []
 
@@ -873,8 +896,67 @@ class IsolateClicker(Tool):
         if review:
             text += ", {:d} to review (selected)".format(review)
         if skipped:
-            text += ", {:d} without an outline (in orange)".format(skipped)
+            text += ", {:d} without an outline (in orange, and in the review)".format(skipped)
         return text
+
+    # ------------------------------------------------------------------ the points that gave no outline
+
+    def missingCorals(self):
+        """
+        The points in orange, as things to review.
+        """
+        session = self.session()
+        return [MissingCoral(point) for point in session.skipped] if session is not None else []
+
+    def isOutlined(self, point):
+        x, y = point.center()
+        return self.viewerplus.annotations.clickedBlob(x, y) is not None
+
+    def missingToReview(self):
+        """
+        Those that have not been outlined since, with another tool.
+        """
+        return [item for item in self.missingCorals() if not self.isOutlined(item.point)]
+
+    def missingBox(self, item):
+
+        point = item.point
+        if point.isLine():
+            side = max(point.length() * 1.6, 96.0)
+        else:
+            side = max(MISSING_VIEW_MM / max(self.viewerplus.image.pixelSize(), 1e-6), 96.0)
+        x, y = point.center()
+        return [y - side / 2.0, x - side / 2.0, side, side]
+
+    def dropOutlined(self):
+        """
+        The points in orange that have been outlined since, with another tool, are done with: they are not run again.
+        """
+        session = self.session()
+        if session is None or self.isRunning():
+            return
+        outlined = [point for point in session.skipped if self.isOutlined(point)]
+        if not outlined:
+            return
+        for point in outlined:
+            session.remove(point)
+        session.done = []
+        session.undone = []
+        self.keepReview()
+        self.pointsChanged()
+
+    def removeMissing(self, item):
+        """
+        A point in orange that is not on a coral.
+        """
+        session = self.session()
+        if session is None or self.isRunning():
+            return
+        session.remove(item.point)
+        session.done.append(("remove", [item.point]))
+        session.undone = []
+        self.keepReview()
+        self.pointsChanged()
 
     def clip(self, isolate, anchor, existing, taken, width, height):
         """
