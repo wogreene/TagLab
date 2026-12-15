@@ -1,17 +1,19 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and eleven commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and twelve commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
-It covers version **2026.11.30**. The work up to 18 August 2026 comes first in the table below, what
-was done since 5 November after it; the sections are by subject.
+It covers every commit of ours up to 15 December 2026; the version number is still **2026.11.30**. Every
+commit is listed below by its hash, except those that only edit this document or the version number. The
+work up to 18 August 2026 comes first in the table below, what was done since 5 November after it; the
+sections are by subject.
 
 | | |
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 111 besides merges, those for this document and for version numbers included |
+| **Commits** | 112 besides merges, those for this document and for version numbers included |
 | **Diff** | +18695 / −1132 across 102 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
@@ -44,7 +46,7 @@ Each entry is labelled:
 | Data table: regions across the border of the working area | DISCUSS | `9aafaf1` |
 | Randomly placed, randomly angled working area | DISCUSS | `0cd7cd0`, `10a8047` |
 | Merging separated regions produced a broken one | ADOPT | `d49bd16` |
-| Grouping pieces of one colony | DISCUSS | `d9e15c4` |
+| Grouping pieces of one colony | DISCUSS | `d9e15c4`, `cb54218` |
 | Data panel formatted by position, not by name | ADOPT | `5fd62a2` |
 | Labels panel column widths | ADOPT | `3b0f277` |
 | Labels panel icons undersized and left-aligned | ADOPT | `2fcd8b0` |
@@ -92,7 +94,7 @@ Each entry is labelled:
 | Regions copied from another timepoint | DISCUSS | `4f29345` |
 | Isolate Clicker | DISCUSS | `4c2944b` |
 | Seed from Timepoint | DISCUSS | `461747e` |
-| Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac` |
+| Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac`, `4884a59` |
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
 | Identify Corals | DISCUSS | `65e4fb3` |
 | Median depth and height of colonies | DISCUSS | `e7d4be2` |
@@ -108,6 +110,7 @@ Each entry is labelled:
 | Forced-update lockout disabled | FORK ONLY | `fed07dc` |
 | `update.py` rewritten | FORK ONLY | `a1a567e`, `dca9556` |
 | Identify Corals network downloaded on install and update | FORK ONLY | `e3ea76d` |
+| Time benchmark in the README | FORK ONLY | `c3c7bec` |
 
 ---
 
@@ -345,6 +348,13 @@ longer packed into RGB channels and unpacked again in every tile.
 > of the mask; the new one matches exactly. This is the more correct behaviour, but exports will
 > differ slightly from previous ones.
 
+### The manual on the size of an export — ADOPT (`e7c3703`)
+
+**Upstream:** `docs/TagLab.html` tells the reader to keep a dataset export under Qt's 32767 px limit by
+using a working area. The limit came from painting the labels with a `QPainter`; rasterising with
+`cv2.fillPoly` (above) removed it, so the note now says that only the tile preview is skipped past that
+size.
+
 ---
 
 ## Interactive segmentation
@@ -481,7 +491,7 @@ a group, matched as a split, and are put up for review.
 > were gone were called dead. Fitted on one reef and tried on another it caught 90% and 24% of the dead,
 > and called 17% and 5% of the survivors dead. Fragments were tested on only 23 broken-up colonies.
 
-### Reviews that resume, with any tool — DISCUSS (`8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac`)
+### Reviews that resume, with any tool — DISCUSS (`8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac`, `4884a59`)
 
 What the tools above put up for review, and how far the review has got, is kept in the metadata of the
 map, so it is saved and recovered with the regions it is about. `V` shows the next from any tool,
@@ -492,8 +502,8 @@ takes away its own regions only. Entries carry a position as well as an id, beca
 The second commit takes the review out of the tools, of which one can be in use at a time: it has a
 button and a panel of its own, and draws from all of them. Outlines can so be edited as they are
 reviewed. It waits for an edit to be confirmed, and the pieces a region is broken into come next. Small
-corals are shown at 100% at most, and with split screen one map is reviewed, the other being there for
-reference.
+corals are shown at 100% at most (`d2e9a8f` capped the zoom at 200%, `4884a59` at 100%), and with split
+screen one map is reviewed, the other being there for reference.
 
 ---
 
@@ -733,7 +743,7 @@ georeferencing of the maps, or where there is none between maps of equal size an
 kept where free, group keys are remapped so they cannot join unrelated groups, and it is one step to
 undo. Optionally the copies are matched to the originals.
 
-### Grouping pieces of one colony — DISCUSS (`d9e15c4`)
+### Grouping pieces of one colony — DISCUSS (`d9e15c4`, `cb54218`)
 
 A colony often branches or buds into pieces that do not touch, and each piece is its own region
 with no way to say they are one coral. Across timepoints the genet covers this, being the connected
@@ -859,7 +869,7 @@ They now ramp with the logarithm of the zoom: a mark from 6 px zoomed out to 34 
 drawn in screen pixels, shown only once the marks are large enough, with a buffer behind the glyphs,
 which takes their contrast over bright sand to 4.6:1 or better. The zoom, the visibility of the class
 and the ids toggle go through one predicate; they used to overrule each other. Eight commits, best taken
-together. 5000 points cost 19 ms for a zoom step and nothing for a pan.
+together: `ddadf33`, `43920e7`, `a6589bc`, `846bdff`, `dca74f2`, `a87b70b`, `503b473`, `bebbbde`. 5000 points cost 19 ms for a zoom step and nothing for a pan.
 
 ### Four-letter coral codes — DISCUSS (`7ac985c`)
 
@@ -1215,6 +1225,13 @@ arrives in the same run; an installation older than this commit needs to run it 
 `update.py --networks` only fetches what is missing. The README describes installing this fork
 from its zip.
 
+### A time benchmark in the README — FORK ONLY (`c3c7bec`)
+
+The README gives the time it took to outline and identify every coral of one plot (89 m², 498 colonies,
+14 species) with the Isolate Clicker, the guided sweep, the clicks tool and Identify Corals: about 55
+minutes of the annotator's time and 3 of the computer's. It describes this fork's tools, so it is not
+for upstream's README.
+
 ---
 
 ## What we have not done
@@ -1245,7 +1262,10 @@ from its zip.
 Each commit is self-contained with its reasoning and measurements in the message, so individual
 changes can mostly be cherry-picked without taking the rest. The tools that share code have to be taken
 in order: `69fe4d8`, `cfe093e`, `4c2944b`, `461747e`, `8e00a1c`, `65e4fb3`,
-`ee644cd`, `a9c6462`, `ef10d40`.
+`ee644cd`, `a9c6462`, `ef10d40`. After them, the automatic matching (`f8b7361`) needs the coral codes
+(`7ac985c`) and the regions from another timepoint (`4f29345`); point-count mode (`743b7af`) needs the
+review panel of `a9c6462`; saving the measurements (`e81bd16`) needs `e7d4be2`, which needs `73bb9f5`; and
+the later commits of the sweep (`23483bd`, `43c574e`, `f319ae6`) need `14b5cc5`.
 
 ```bash
 git remote add perry https://github.com/wogreene/TagLab.git
