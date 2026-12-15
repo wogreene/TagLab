@@ -27,6 +27,8 @@ from PyQt5.QtWidgets import QWidget, QColorDialog, QListWidget, QStackedWidget, 
     QLabel, QSpinBox, QDoubleSpinBox, QCheckBox, QPushButton, QHBoxLayout, QVBoxLayout, QFileDialog
 
 from source import Device
+from source.RasterOps import SURFACE_METHOD_SETTING, SURFACE_METHOD_DEFAULT, SURFACE_TRIANGULATED, \
+    SURFACE_SLOPE
 
 # the trackpad problem it works around is a macOS one, so it is on by default there only
 ALT_CLICK_NEGATIVE_DEFAULT = platform.system() == "Darwin"
@@ -133,6 +135,24 @@ class generalSettingsWidget(QWidget):
                 "in progress.")
         self.checkbox_use_gpu.setChecked(gpu_type is not None and Device.USE_GPU_DEFAULT)
 
+        self.lbl_surface_method = QLabel("Surface area:")
+        self.combo_surface_method = QComboBox()
+        self.combo_surface_method.addItem("Triangulated (this version)", SURFACE_TRIANGULATED)
+        self.combo_surface_method.addItem("Slope (stock TagLab)", SURFACE_SLOPE)
+        self.combo_surface_method.setToolTip(
+            "How Calculate Surface Area, Depth and Height measures the surface area of regions.\n\n"
+            "Triangulated: the area of the surface through the heights of the DEM, which stays right on "
+            "steep faces;\nthe few pixels of an outline that catch the lip of an overhang are trimmed.\n\n"
+            "Slope (stock TagLab): each pixel is divided by the cosine of its slope, as stock TagLab does, so "
+            "that the numbers agree with those it gave.\nSlopes over 87 degrees count as flat, and the pixels at "
+            "the edge of the DEM or next to a hole in it count about 6.4 times, as there.\n\n"
+            "Both work with a DEM at its own resolution and with one in degrees (stock TagLab gives the planar area "
+            "for those).\nDepth and height are the same either way.")
+        layout_H5 = QHBoxLayout()
+        layout_H5.addWidget(self.lbl_surface_method)
+        layout_H5.addWidget(self.combo_surface_method)
+        layout_H5.addStretch()
+
         layout = QVBoxLayout()
         layout.addLayout(layout_H1)
         layout.addLayout(layout_H2)
@@ -140,6 +160,7 @@ class generalSettingsWidget(QWidget):
         layout.addWidget(self.checkbox_alt_negative)
         layout.addLayout(layout_H4)
         layout.addWidget(self.checkbox_use_gpu)
+        layout.addLayout(layout_H5)
 
         self.setLayout(layout)
 
@@ -155,6 +176,19 @@ class generalSettingsWidget(QWidget):
         self.checkbox_min_region.stateChanged.connect(self.minRegionChanged)
         self.spinbox_min_region.valueChanged.connect(self.minRegionChanged)
         self.checkbox_use_gpu.stateChanged.connect(self.useGpuToggled)
+        self.combo_surface_method.currentIndexChanged.connect(self.surfaceMethodChanged)
+
+    @pyqtSlot(int)
+    def surfaceMethodChanged(self, index):
+        self.settings.setValue(SURFACE_METHOD_SETTING, self.combo_surface_method.itemData(index))
+
+    def setSurfaceMethod(self, method):
+
+        # set the widget without saving: the value was just read from the settings
+        index = self.combo_surface_method.findData(method)
+        self.combo_surface_method.blockSignals(True)
+        self.combo_surface_method.setCurrentIndex(max(0, index))
+        self.combo_surface_method.blockSignals(False)
 
     @pyqtSlot(int)
     def useGpuToggled(self, status):
@@ -668,6 +702,8 @@ class QtSettingsWidget(QWidget):
         self.general_settings.setAltNegativeClick(
             self.settings.value("alt-click-negative-points", defaultValue=ALT_CLICK_NEGATIVE_DEFAULT, type=bool))
         self.general_settings.setUseGpu(Device.gpuEnabled())
+        self.general_settings.setSurfaceMethod(
+            self.settings.value(SURFACE_METHOD_SETTING, defaultValue=SURFACE_METHOD_DEFAULT, type=str))
         self.general_settings.setMinRegionArea(
             self.settings.value("min-region-area-enabled", defaultValue=MIN_REGION_ENABLED_DEFAULT, type=bool),
             self.settings.value("min-region-area-cm2", defaultValue=MIN_REGION_AREA_CM2_DEFAULT, type=float))

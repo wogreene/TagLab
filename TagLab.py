@@ -1775,7 +1775,8 @@ class TagLab(QMainWindow):
 
         calculateSurfaceAreaAct = QAction("Calculate Surface Area, Depth and Height", self)
         calculateSurfaceAreaAct.setStatusTip("Estimate from the DEM the surface area of the regions, their median "
-                                             "depth, and their height (highest less lowest point)")
+                                             "depth, and their height (highest less lowest point). How surface "
+                                             "area is computed is chosen in the settings")
         calculateSurfaceAreaAct.triggered.connect(self.calculateAreaUsingSlope)
 
         exportClippedRasterAct = QAction("Export Clipped Raster", self)
@@ -7541,11 +7542,16 @@ class TagLab(QMainWindow):
             box.exec()
             return
 
+        method = QSettings("VCLAB", "TagLab").value(rasterops.SURFACE_METHOD_SETTING,
+                                                    defaultValue=rasterops.SURFACE_METHOD_DEFAULT, type=str)
+        if method not in (rasterops.SURFACE_TRIANGULATED, rasterops.SURFACE_SLOPE):
+            method = rasterops.SURFACE_METHOD_DEFAULT
+
         QApplication.setOverrideCursor(Qt.WaitCursor)
         blobs = self.activeviewer.annotations.seg_blobs
         try:
             stats = rasterops.calculateSurfaceAreas(rgb_channel.filename, dem_channel.filename,
-                                                    image.pixelSize(), blobs)
+                                                    image.pixelSize(), blobs, method=method)
         except Exception as e:
             QApplication.restoreOverrideCursor()
             box = QMessageBox()
@@ -7562,8 +7568,12 @@ class TagLab(QMainWindow):
 
         messages = []
         if uncovered:
-            messages.append(str(len(uncovered)) + " of " + str(len(blobs)) + " regions are not "
-                            "fully covered by the DEM and were left without a surface area, depth or height.")
+            if method == rasterops.SURFACE_SLOPE:
+                messages.append(str(len(uncovered)) + " of " + str(len(blobs)) + " regions are not entirely on "
+                                "the DEM and were left without a surface area, depth or height.")
+            else:
+                messages.append(str(len(uncovered)) + " of " + str(len(blobs)) + " regions are not "
+                                "fully covered by the DEM and were left without a surface area, depth or height.")
         if trimmed:
             messages.append(str(len(trimmed)) + " regions had more than a quarter of their "
                             "surface area coming from a few very steep pixels, which was trimmed "

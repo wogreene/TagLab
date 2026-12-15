@@ -1086,6 +1086,56 @@ def demCellAreaRatio(z, px_mm_x, px_mm_y, nodata):
     return (a + b) / planar
 
 
+# How surface area is computed, chosen in the settings: the area of the triangulated surface (this
+# fork's), or the slope as stock TagLab computes it, for numbers that agree with those it gave.
+SURFACE_METHOD_SETTING = "surface-area-method"
+SURFACE_TRIANGULATED = "triangulated"
+SURFACE_SLOPE = "slope"
+SURFACE_METHOD_DEFAULT = SURFACE_TRIANGULATED
+
+
+def demSlopeFactor(dem_filename, dem, px_mm_x, px_mm_y):
+    """
+    The factor stock TagLab (2026.11.4) multiplies each pixel by: 1 / |cos(slope)|, the slope being that of
+    gdal.DEMProcessing, with the slopes over 87 degrees set to 0, as it does. Its quirk is kept too: GDAL gives
+    the pixels on the edge of the DEM and those next to nodata a slope of -9999, which counts as a factor of
+    about 6.4.
+
+    A DEM in a projected CRS is processed as it is, which is what stock TagLab does. A DEM in degrees, or without
+    georeferencing, is given the size of its pixels in metres instead: stock TagLab took degrees for metres there,
+    which made every slope nearly vertical, set them all to 0, and so gave the planar area. (Recent versions of
+    GDAL convert degrees themselves, with the latitude; the size of the pixels gives the same slopes on any.)
+    """
+    source = dem_filename
+    vrt = None
+    if dem.crs is None or dem.crs.is_geographic or dem.transform is None or dem.transform.is_identity:
+        vrt = "/vsimem/taglab_dem_" + str(id(dem)) + ".vrt"
+        translated = gdal.Translate(vrt, dem_filename, format="VRT")
+        if translated is None:
+            raise Exception("GDAL could not read the DEM " + dem_filename)
+        translated.SetGeoTransform((0.0, px_mm_x / 1000.0, 0.0, 0.0, 0.0, -px_mm_y / 1000.0))
+        # without a CRS, or GDAL (3.x, recent ones) would take the metres for degrees and convert them again
+        translated.SetProjection("")
+        translated.FlushCache()
+        translated = None
+        source = vrt
+
+    slope_file = "/vsimem/taglab_slope_" + str(id(dem)) + ".tif"
+    try:
+        processed = gdal.DEMProcessing(slope_file, source, "slope")
+        if processed is None:
+            raise Exception("GDAL could not compute the slope of the DEM " + dem_filename)
+        slope = processed.GetRasterBand(1).ReadAsArray().astype(np.float32)
+        processed = None
+    finally:
+        gdal.Unlink(slope_file)
+        if vrt is not None:
+            gdal.Unlink(vrt)
+
+    slope[slope > 87] = 0
+    return 1.0 / np.abs(np.cos(np.radians(slope)))
+
+
 # A region's outline sometimes clips a few pixels of the substrate beside the colony - the lip
 # of an overhang, or a crevice running past its edge. Those cells are a step between two
 # surfaces rather than colony surface, and because a step of height H across a cell of width w
@@ -1116,7 +1166,7 @@ HEIGHT_TRIM_PERCENTILE = 1.0
 
 
 def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
-                          outlier_percentile=SURFACE_OUTLIER_PERCENTILE):
+                          outlier_percentile=SURFACE_OUTLIER_PERCENTILE, method=SURFACE_METHOD_DEFAULT):
     """
     Set blob.surface_area, expressed in ortho pixels so that the existing conversion to cm2
     (area * pixel_size^2) applies unchanged, and blob.median_depth (m, the median elevation of the
@@ -1131,9 +1181,14 @@ def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
     A blob is left blank (surface_area = 0, no depth or height) unless it is *entirely* covered by
     valid DEM.
 
+    With method SURFACE_SLOPE the surface area is that of stock TagLab instead (see demSlopeFactor): each
+    pixel of the region takes the factor of the DEM pixel it is in, and nothing is clipped. A region partly
+    over nodata still gets a number, as in stock TagLab; only one partly off the DEM is left blank.
+
     Returns a dict of blob id -> (DEM coverage fraction, fraction of area removed by the
     outlier clip), for reporting.
     """
+    slope_method = method == SURFACE_SLOPE
 
     stats_by_blob = {}
 
@@ -1141,7 +1196,12 @@ def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
 
         affine, px_mm_x, px_mm_y = demToOrthoMapping(ortho, dem, ortho_px_to_mm)
         z = dem.read(1).astype(np.float32, copy=False)
-        ratio = demCellAreaRatio(z, px_mm_x, px_mm_y, dem.nodata)
+        if slope_method:
+            slope_factor = demSlopeFactor(dem_filename, dem, px_mm_x, px_mm_y)
+            # nothing else is computed from it: a small stand-in for the bookkeeping below
+            ratio = np.ones((max(1, z.shape[0] - 1), max(1, z.shape[1] - 1)), np.float32)
+        else:
+            ratio = demCellAreaRatio(z, px_mm_x, px_mm_y, dem.nodata)
         nodata = dem.nodata
 
     # elevations, in metres, for the depth and the height; they live on the grid of the cell
@@ -1198,34 +1258,47 @@ def calculateSurfaceAreas(ortho_filename, dem_filename, ortho_px_to_mm, blobs,
         ox = cols + int(blob.bbox[1]) + 0.5
         oy = rows + int(blob.bbox[0]) + 0.5
 
-        # ...mapped onto the DEM, then shifted onto the cell-centre grid that ratio lives on
-        dx = affine.a * ox + affine.b * oy + affine.c - 0.5
-        dy = affine.d * ox + affine.e * oy + affine.f - 0.5
+        if slope_method:
+            # the DEM pixel each of them is in, as stock TagLab takes the pixel of the same row and column
+            col = np.floor(affine.a * ox + affine.b * oy + affine.c).astype(np.int64)
+            row = np.floor(affine.d * ox + affine.e * oy + affine.f).astype(np.int64)
+            on_dem = (col >= 0) & (col < slope_factor.shape[1]) & (row >= 0) & (row < slope_factor.shape[0])
+            coverage = float(on_dem.sum()) / on_dem.size
+            if coverage < 1.0:
+                blob.surface_area = 0.0
+                stats_by_blob[blob.id] = (coverage, 0.0)
+                continue
+            blob.surface_area = float(slope_factor[row, col].astype(np.float64).sum())
+            trimmed = 0.0
+        else:
+            # ...mapped onto the DEM, then shifted onto the cell-centre grid that ratio lives on
+            dx = affine.a * ox + affine.b * oy + affine.c - 0.5
+            dy = affine.d * ox + affine.e * oy + affine.f - 0.5
 
-        inside = ((dx >= 0.0) & (dx <= ratio_shape[1] - 1) &
-                  (dy >= 0.0) & (dy <= ratio_shape[0] - 1))
+            inside = ((dx >= 0.0) & (dx <= ratio_shape[1] - 1) &
+                      (dy >= 0.0) & (dy <= ratio_shape[0] - 1))
 
-        coords = np.vstack([np.clip(dy, 0, ratio_shape[0] - 1),
-                            np.clip(dx, 0, ratio_shape[1] - 1)])
+            coords = np.vstack([np.clip(dy, 0, ratio_shape[0] - 1),
+                                np.clip(dx, 0, ratio_shape[1] - 1)])
 
-        cover = ndimage.map_coordinates(valid_f, coords, order=1, mode="nearest")
-        cover[~inside] = 0.0
-        coverage = float((cover > 0.999999).sum()) / cover.size
+            cover = ndimage.map_coordinates(valid_f, coords, order=1, mode="nearest")
+            cover[~inside] = 0.0
+            coverage = float((cover > 0.999999).sum()) / cover.size
 
-        if coverage < 1.0:
-            # partially outside the surveyed area: no meaningful surface area
-            blob.surface_area = 0.0
-            stats_by_blob[blob.id] = (coverage, 0.0)
-            continue
+            if coverage < 1.0:
+                # partially outside the surveyed area: no meaningful surface area
+                blob.surface_area = 0.0
+                stats_by_blob[blob.id] = (coverage, 0.0)
+                continue
 
-        factors = ndimage.map_coordinates(ratio_filled, coords, order=1, mode="nearest")
-        raw_total = float(factors.sum())
+            factors = ndimage.map_coordinates(ratio_filled, coords, order=1, mode="nearest")
+            raw_total = float(factors.sum())
 
-        if outlier_percentile < 100.0 and factors.size > 0:
-            factors = np.minimum(factors, np.percentile(factors, outlier_percentile))
+            if outlier_percentile < 100.0 and factors.size > 0:
+                factors = np.minimum(factors, np.percentile(factors, outlier_percentile))
 
-        blob.surface_area = float(factors.sum())
-        trimmed = 1.0 - (blob.surface_area / raw_total) if raw_total > 0.0 else 0.0
+            blob.surface_area = float(factors.sum())
+            trimmed = 1.0 - (blob.surface_area / raw_total) if raw_total > 0.0 else 0.0
 
         # depth and height
         z_blob, known_blob = elevations(ox, oy)
