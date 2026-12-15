@@ -1,10 +1,10 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and fourteen commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and sixteen commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
-It covers every commit of ours up to 15 December 2026; the version number is still **2026.11.30**. Every
+It covers version **2026.12.15**: every commit of ours up to 15 December 2026. Every
 commit is listed below by its hash, except those that only edit this document or the version number. The
 work up to 18 August 2026 comes first in the table below, what was done since 5 November after it; the
 sections are by subject.
@@ -13,7 +13,7 @@ sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 114 besides merges, those for this document and for version numbers included |
+| **Commits** | 116 besides merges, those for this document and for version numbers included |
 | **Diff** | +18811 / −1129 across 102 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
