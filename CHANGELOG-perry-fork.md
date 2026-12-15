@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and twelve commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and fourteen commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -13,8 +13,8 @@ sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 112 besides merges, those for this document and for version numbers included |
-| **Diff** | +18695 / −1132 across 102 files against `aea51ca`, this document aside |
+| **Commits** | 114 besides merges, those for this document and for version numbers included |
+| **Diff** | +18811 / −1129 across 102 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -32,6 +32,7 @@ Each entry is labelled:
 | Change | Status | Commit |
 |---|---|---|
 | Surface area returned planar area | DISCUSS | `73bb9f5` |
+| Stock surface area kept as a setting | DISCUSS | `702075d` |
 | DEM at its own resolution | ADOPT | `73bb9f5` |
 | Overhang clipping in surface area | DISCUSS | `73bb9f5` |
 | 32767 px load limit removed | ADOPT | `fed07dc` |
@@ -166,8 +167,9 @@ dataset export. Your YOLO format is taken up there.
 **Upstream:** `gdal.DEMProcessing` derives a slope raster, and the filter `slope[slope > 87] = 0`
 discards near-vertical cells.
 
-On a DEM in a geographic CRS the horizontal unit is degrees while elevations are metres, so the
-derived slope is about 89.999° almost everywhere. The filter then zeroes essentially every pixel,
+On a DEM in a geographic CRS the horizontal unit is degrees while elevations are metres, so with the
+GDAL we had then the derived slope was about 89.999° almost everywhere. (GDAL 3.13 converts degrees
+itself, so upstream's code gives the slope-based area there now.) The filter then zeroes essentially every pixel,
 and `cos(0) = 1`. On a real 9317×9737 reef DEM the mean correction factor came out at exactly
 1.000000 — every region reported its planar area.
 
@@ -185,7 +187,21 @@ Validated against known geometry:
 
 > **This changes published numbers.** Any project whose surface areas were exported before this fix
 > holds planar values. After it, the same regions report larger areas. That is a correction, but it
-> is not backwards compatible.
+> is not backwards compatible — hence the setting below.
+
+### Stock surface area kept as a setting — DISCUSS (`702075d`)
+
+For those whose earlier numbers have to stay comparable, Settings > General > Surface area can be set to
+**Slope (stock TagLab)**: upstream's calculation, slopes over 87° counted as flat and no outlier clipping.
+Its quirk is kept too: GDAL gives the pixels on the edge of the DEM and those next to nodata a slope of
+−9999, which counts as a factor of about 6.4, so a region on a hole in the DEM gets a large number
+rather than none. On a projected DEM on the grid of the map it gives upstream's numbers, checked against
+upstream's own function on the same DEM and regions (equal to 1 part in 10⁷).
+
+The rest of this version's handling is kept with it: a DEM in degrees or without georeferencing is
+processed with its pixel size in metres, taken from the map's, and a DEM at its own resolution works, each
+pixel of a region taking the factor of the DEM pixel it is in. Depth and height are the same either way.
+The default is the triangulated surface.
 
 ### A DEM can keep its own resolution — ADOPT (`73bb9f5`)
 
