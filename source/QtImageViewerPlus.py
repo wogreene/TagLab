@@ -1435,7 +1435,7 @@ class QtImageViewerPlus(QtImageViewer):
             return
 
         if (event.button() == Qt.LeftButton and self.alt_click_negative
-                and self.tools.tool in ("RITM", "SAMINTERACTIVE", "ISOLATE", "SEED")
+                and self.tools.tool in ("RITM", "SAMINTERACTIVE", "SEED")
                 and mods & Qt.ShiftModifier and mods & Qt.AltModifier
                 and not (mods & (Qt.ControlModifier | Qt.MetaModifier))):
             (x, y) = self.clipScenePos(scenePos)

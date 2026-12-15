@@ -30,7 +30,7 @@ from PyQt5.QtWidgets import QDialog, QGraphicsRectItem, QMessageBox
 
 from source import AutoFit
 from source.FreeTransform import FreeTransform
-from source.IsolateSegmenter import IsolatePoint
+from source.IsolateSegmenter import IsolatePoint, pointFromList
 from source.QtImportTimepointDialog import QtImportTimepointDialog
 from source.ReviewQueue import DEAD as DEAD_ONES, Progress, stored
 from source.RegionTransfer import find_table, link_orientation, pixel_matrix
@@ -322,7 +322,7 @@ class SeedTimepoint(IsolateClicker):
             corners = np.array(data["corners"], dtype=np.float64)
             if corners.shape == (4, 2):
                 session.transform.accept(corners)
-            session.points = [IsolatePoint(*values) for values in data.get("points", [])]
+            session.points = [pointFromList(values) for values in data.get("points", [])]
             session.fitting = bool(data.get("fitting", True))
             session.link = bool(data.get("link", True))
             # what was made of them is kept, and saved, with the regions that were made

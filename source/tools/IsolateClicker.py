@@ -20,6 +20,7 @@
 import json
 import os
 import queue
+import sys
 import time
 import weakref
 
@@ -27,13 +28,14 @@ import cv2
 import numpy as np
 
 from PyQt5.QtCore import Qt, QPointF, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QImage, QPen
+from PyQt5.QtGui import QBrush, QColor, QImage, QPainterPath, QPen
 from PyQt5.QtWidgets import QApplication, QGraphicsEllipseItem, QMessageBox
 
 from models.isegm.inference import utils as ritmutils
 
 from source import Device
-from source.IsolateSegmenter import IsolatePoint, IsolateSegmenter, MAX_CROP_PX, componentAt
+from source.IsolateSegmenter import IsolatePoint, IsolateSegmenter, MAX_CROP_PX, StrokePoint, componentAt, \
+    pointFromList
 from source.genutils import qimageToNumpyArray
 from source.Mask import checkIntersection, paintMask
 from source.ReviewQueue import OUTLINES, PointProgress, ReviewQueue, store, stored
@@ -54,6 +56,10 @@ MIN_AREA_PX = 30
 
 # distances on the screen, in pixels
 DRAG_DISTANCE = 12
+# a stroke takes a point every this many (screen pixels), and is simplified to within this
+STROKE_STEP = 3
+STROKE_TOLERANCE = 1.0
+MAX_STROKE_POINTS = 300
 PICK_DISTANCE = 18
 MARKER_RADIUS = 4
 
@@ -105,7 +111,7 @@ class MissingCoral(object):
 
     def __init__(self, point):
         self.point = point
-        self.id = ",".join("{:.1f}".format(v) for v in point.toList())
+        self.id = ",".join("{:.1f}".format(v) for v in np.ravel(point.toList()))
 
 
 class Proposal(object):
@@ -200,6 +206,8 @@ class IsolateClicker(Tool):
         self.press = None        # where the left button went down
         self.drag_line = None    # the line being dragged
         self.drag_dot = None     # the middle of it, which is the point the coral is outlined from
+        self.stroke = None       # the points of a stroke being painted (SHIFT + ALT), or None
+        self.drag_path = None    # the stroke being painted
         self.show_help = False   # with points on the map the usage is shown on request, to leave the map in sight
 
         self.worker = None
@@ -219,7 +227,10 @@ class IsolateClicker(Tool):
         message = "<p><i>Outline many corals at once: one point on each</i></p>"
         message += "<p>- SHIFT + LMB to place a point on a coral<br/>\
                     - SHIFT + LMB + drag across a coral to also tell its size<br/>\
-                    &nbsp;&nbsp;(for the small, the large and the uncertain ones)<br/>\
+                    &nbsp;&nbsp;(for the small, the large and the uncertain ones)<br/>"
+        message += "- SHIFT + " + ("OPTION" if sys.platform == "darwin" else "ALT") + \
+                   " + LMB + drag to paint along a coral<br/>\
+                    &nbsp;&nbsp;(for crescents and other shapes a line does not fit)<br/>\
                     - SHIFT + RMB to remove a point<br/>\
                     - CTRL + Z to undo, CTRL + SHIFT + Z to redo</p>"
         message += "<p>Place one on every coral without an outline, then <b>Run</b> (or SPACEBAR).<br/>\
@@ -311,7 +322,7 @@ class IsolateClicker(Tool):
         if key is None:
             return []
         try:
-            return [IsolatePoint(*values) for values in self.readPointsFile().get(key, [])]
+            return [pointFromList(values) for values in self.readPointsFile().get(key, [])]
         except (TypeError, ValueError):
             return []
 
@@ -411,7 +422,9 @@ class IsolateClicker(Tool):
 
         for point in session.points:
             color = QColor(255, 140, 0) if session.isSkipped(point) else QColor(0, 220, 0)
-            if point.isLine():
+            if point.isStroke():
+                self.markers.append(self.addStroke(point.polyline(), color))
+            elif point.isLine():
                 self.markers.append(self.addLine(point.x, point.y, point.x2, point.y2, color))
             x, y = point.center()
             self.markers.append(self.addDot(x, y, color))
@@ -427,6 +440,19 @@ class IsolateClicker(Tool):
         item.setBrush(QBrush(color))
         item.setZValue(6)
         self.viewerplus.scene.addItem(item)
+        return item
+
+    def addStroke(self, points, color):
+
+        path = QPainterPath(QPointF(*points[0]))
+        for x, y in points[1:]:
+            path.lineTo(QPointF(x, y))
+        pen = QPen(color, 3)
+        pen.setCosmetic(True)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        item = self.viewerplus.scene.addPath(path, pen, QBrush(Qt.NoBrush))
+        item.setZValue(6)
         return item
 
     def addLine(self, x, y, x2, y2, color):
@@ -505,10 +531,16 @@ class IsolateClicker(Tool):
         if mods is None or not (mods & Qt.ShiftModifier) or self.isRunning() or self.session() is None:
             return
         self.press = (x, y)
+        # with ALT (OPTION on a Mac) too, a stroke is painted along the coral
+        self.stroke = [(x, y)] if mods & Qt.AltModifier else None
 
     def mouseMove(self, x, y, mods=None):
 
         if self.press is None:
+            return
+
+        if self.stroke is not None:
+            self.paint(x, y)
             return
 
         x0, y0 = self.press
@@ -527,11 +559,15 @@ class IsolateClicker(Tool):
             return
 
         x0, y0 = self.press
-        dragged = self.drag_line is not None and \
-            np.hypot(x - x0, y - y0) * self.viewerplus.zoom_factor >= DRAG_DISTANCE
-        self.cancelDrag()
-
-        point = IsolatePoint(x0, y0, x, y) if dragged else IsolatePoint(x0, y0)
+        if self.stroke is not None:
+            self.paint(x, y)
+            point = self.strokePoint()
+            self.cancelDrag()
+        else:
+            dragged = self.drag_line is not None and \
+                np.hypot(x - x0, y - y0) * self.viewerplus.zoom_factor >= DRAG_DISTANCE
+            self.cancelDrag()
+            point = IsolatePoint(x0, y0, x, y) if dragged else IsolatePoint(x0, y0)
 
         cx, cy = point.center()
         if self.viewerplus.annotations.clickedBlob(cx, cy) is not None:
@@ -544,9 +580,55 @@ class IsolateClicker(Tool):
         session.undone = []
         self.pointsChanged()
 
+    def paint(self, x, y):
+        """
+        The stroke goes on to (x, y).
+        """
+        zoom = self.viewerplus.zoom_factor
+        lx, ly = self.stroke[-1]
+        if np.hypot(x - lx, y - ly) * zoom < STROKE_STEP:
+            return
+        self.stroke.append((x, y))
+
+        if self.drag_path is None:
+            x0, y0 = self.stroke[0]
+            if max(np.hypot(px - x0, py - y0) for px, py in self.stroke) * zoom < DRAG_DISTANCE:
+                return
+            self.drag_path = self.addStroke(self.stroke, QColor(0, 220, 0))
+            self.drag_dot = self.addDot(0.0, 0.0, QColor(0, 220, 0))
+        else:
+            path = self.drag_path.path()
+            path.lineTo(QPointF(x, y))
+            self.drag_path.setPath(path)
+        # the point halfway along it, where the coral is outlined from: it must be on the coral
+        self.drag_dot.setPos(QPointF(*StrokePoint(self.stroke).center()))
+
+    def strokePoint(self):
+        """
+        What the stroke painted is: a point, if it is too short to be a stroke.
+        """
+        x0, y0 = self.stroke[0]
+        zoom = self.viewerplus.zoom_factor
+        if self.drag_path is None or len(self.stroke) < 2:
+            return IsolatePoint(x0, y0)
+
+        # simplified to within a pixel of the screen, which keeps its shape and not the tremor of the hand
+        points = np.array(self.stroke, dtype=np.float32).reshape(-1, 1, 2)
+        tolerance = STROKE_TOLERANCE / max(zoom, 1e-6)
+        while True:
+            simple = cv2.approxPolyDP(points, tolerance, False).reshape(-1, 2)
+            if len(simple) <= MAX_STROKE_POINTS:
+                break
+            tolerance *= 1.5
+        return StrokePoint(np.round(simple.astype(np.float64), 1))
+
     def cancelDrag(self):
 
         self.press = None
+        self.stroke = None
+        if self.drag_path is not None:
+            self.viewerplus.scene.removeItem(self.drag_path)
+            self.drag_path = None
         if self.drag_line is not None:
             self.viewerplus.scene.removeItem(self.drag_line)
             self.drag_line = None
@@ -561,7 +643,7 @@ class IsolateClicker(Tool):
             return
 
         def distance(point):
-            return min(np.hypot(px - x, py - y) for px, py in point.along(np.linspace(0.0, 1.0, 11)))
+            return min(np.hypot(px - x, py - y) for px, py in point.along(np.linspace(0.0, 1.0, 41)))
 
         nearest = min(session.points, key=distance)
         if distance(nearest) * self.viewerplus.zoom_factor > PICK_DISTANCE:

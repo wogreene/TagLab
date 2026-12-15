@@ -74,6 +74,21 @@ class IsolatePoint(object):
     def isLine(self):
         return self.x2 is not None
 
+    def isStroke(self):
+        return False
+
+    def polyline(self):
+        """
+        The points it is drawn through.
+        """
+        return [(self.x, self.y), (self.x2, self.y2)] if self.isLine() else [(self.x, self.y)]
+
+    def middle(self):
+        """
+        The middle of the windows it is outlined in.
+        """
+        return self.center()
+
     def length(self):
         return float(np.hypot(self.x2 - self.x, self.y2 - self.y)) if self.isLine() else 0.0
 
@@ -98,6 +113,72 @@ class IsolatePoint(object):
 
     def toList(self):
         return [self.x, self.y, self.x2, self.y2] if self.isLine() else [self.x, self.y]
+
+
+class StrokePoint(IsolatePoint):
+    """
+    A coral to outline: a stroke painted along it, for those a straight line does not fit, such as a crescent, whose
+    middle is out of the coral. It is outlined from the point halfway along the stroke, which is on the coral, with
+    clicks spread along it, in windows the size of its span around the middle of what it covers.
+    """
+
+    # the positive clicks, as fractions of its length; the ends are drawn near the border, so they are not used
+    CLICKS = (0.5, 0.3, 0.7, 0.12, 0.88)
+
+    def __init__(self, points):
+
+        points = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+        self.points = points
+        steps = np.hypot(*np.diff(points, axis=0).T) if len(points) > 1 else np.zeros(0)
+        self.distances = np.concatenate(([0.0], np.cumsum(steps)))
+        super(StrokePoint, self).__init__(points[0, 0], points[0, 1], points[-1, 0], points[-1, 1])
+
+        # the longest distance between two of its points
+        sample = points[np.linspace(0, len(points) - 1, min(len(points), 96)).round().astype(int)]
+        d = sample[:, None, :] - sample[None, :, :]
+        self.span = float(np.sqrt((d ** 2).sum(axis=2)).max()) if len(sample) > 1 else 0.0
+
+    def isStroke(self):
+        return True
+
+    def length(self):
+        return self.span
+
+    def at(self, fraction):
+        total = self.distances[-1]
+        if total <= 0.0:
+            return float(self.points[0, 0]), float(self.points[0, 1])
+        d = min(max(fraction, 0.0), 1.0) * total
+        return float(np.interp(d, self.distances, self.points[:, 0])), \
+            float(np.interp(d, self.distances, self.points[:, 1]))
+
+    def along(self, fractions):
+        return [self.at(f) for f in fractions]
+
+    def center(self):
+        return self.at(0.5)
+
+    def middle(self):
+        low, high = self.points.min(axis=0), self.points.max(axis=0)
+        return float(low[0] + high[0]) / 2.0, float(low[1] + high[1]) / 2.0
+
+    def clicks(self):
+        return self.along(self.CLICKS)
+
+    def polyline(self):
+        return [(float(x), float(y)) for x, y in self.points]
+
+    def toList(self):
+        return [[float(x), float(y)] for x, y in self.points]
+
+
+def pointFromList(values):
+    """
+    A point as written by toList: [x, y], [x, y, x2, y2], or the points of a stroke, [[x, y], ...].
+    """
+    if values and isinstance(values[0], (list, tuple)):
+        return StrokePoint(values)
+    return IsolatePoint(*values)
 
 
 class Isolate(object):
@@ -141,7 +222,7 @@ class IsolateSegmenter(object):
         The square of the map needed to outline the given coral, as (left, top, side) in pixels of the map.
         """
 
-        cx, cy = point.center()
+        cx, cy = point.middle()
         side = self.windows(point)[-1]
         return int(round(cx - side / 2.0)), int(round(cy - side / 2.0)), side
 
@@ -209,6 +290,8 @@ class IsolateSegmenter(object):
         size = NETWORK_SIZE
         left, top, side = box
         reduction = side / float(crop.shape[0])    # pixels of the map in a pixel of the crop
+        # the windows are around the middle, and what is found is the part at the centre: they differ for a stroke
+        mx, my = point.middle()
         cx, cy = point.center()
         empty = np.zeros((size, size), np.float32)
 
@@ -237,9 +320,9 @@ class IsolateSegmenter(object):
 
         images, clicks, frames = [], [], []
         for w in self.windows(point):
-            x0, y0 = cx - w / 2.0, cy - w / 2.0
+            x0, y0 = mx - w / 2.0, my - w / 2.0
             positive = place(point.clicks(), x0, y0, w, True)
-            if not positive:
+            if not positive or not place([(cx, cy)], x0, y0, w, True):
                 continue
             images.append(look(x0, y0, w))
             clicks.append(positive + place(negatives, x0, y0, w, False)[:MAX_NEGATIVES])
@@ -264,7 +347,7 @@ class IsolateSegmenter(object):
             k = w / size
             xa, xb = columns.min() * k + x0, (columns.max() + 1) * k + x0
             ya, yb = rows.min() * k + y0, (rows.max() + 1) * k + y0
-            for x, y in point.along((0.0, 1.0)):
+            for x, y in point.polyline():
                 xa, xb, ya, yb = min(xa, x), max(xb, x), min(ya, y), max(yb, y)
 
             zw = max(MIN_WINDOW_PX, max(xb - xa, yb - ya) * ZOOM_MARGIN)

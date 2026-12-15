@@ -508,7 +508,11 @@ class ReviewController(QObject):
             pen = QPen(color, width)
             pen.setCosmetic(True)
             if point.isLine():
-                line = self.viewer.scene.addLine(point.x, point.y, point.x2, point.y2, pen)
+                points = point.polyline()
+                path = QPainterPath(QPointF(*points[0]))
+                for px, py in points[1:]:
+                    path.lineTo(QPointF(px, py))
+                line = self.viewer.scene.addPath(path, pen, QBrush(Qt.NoBrush))
                 line.setZValue(6)
                 self.marks.append(line)
             mark = QGraphicsPathItem(pointMarkPath())
