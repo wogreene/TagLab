@@ -158,10 +158,18 @@ class Sweep(object):
 
     # ------------------------------------------------------------------ the way
 
+    def following(self):
+        """
+        The cell after this one along the way, whatever its state, or None at the end.
+        """
+        for index in range(self.current + 1, len(self)):
+            if self.state(index) != BLANK:
+                return index
+        return None
+
     def next(self):
         """
-        The cell to go to after the current one: the next one to do, or else the next one flagged. None if there is
-        none.
+        The next cell that is not done: the next one to do, or else the next one flagged. None if there is none.
         """
         n = len(self)
         for state in (TODO, FLAGGED):
@@ -173,12 +181,13 @@ class Sweep(object):
 
     def leave(self, state):
         """
-        Mark the current cell and go to the next one. Returns False if there is none left.
+        Mark the current cell and go to the one after it along the way, whatever its state, as Back goes to the one
+        before. Returns False at the end of the way.
         """
         if self.state(self.current) != BLANK:
             self.setState(self.current, state)
-        following = self.next()
-        if following is None or following == self.current:
+        following = self.following()
+        if following is None:
             return False
         self.go(following)
         return True

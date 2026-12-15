@@ -624,14 +624,21 @@ class SweepController(QObject):
                 text += "<p>Everything was looked at,<br/>at {:d}% zoom or more.</p>".format(zoom)
 
         actions = []
-        if todo + flagged > 0:
-            on_cell = self.isOnCell()
-            actions.append(("Done, next (Tab)" if on_cell else "To the cell (Tab)", self.advance))
-            here = None if on_cell else sweep.cellAt(*self.viewCenter())
-            if here is not None and here != sweep.current and sweep.state(here) != BLANK:
-                actions.append(("Start here", self.startHere))
-            if on_cell:
-                actions.append(("Flag", self.flag))
+        on_cell = self.isOnCell()
+        following = sweep.following()
+        if not on_cell:
+            actions.append(("To the cell (Tab)", self.advance))
+        else:
+            actions.append(("Done, next (Tab)" if following is not None else "Done (Tab)", self.advance))
+        here = None if on_cell else sweep.cellAt(*self.viewCenter())
+        if here is not None and here != sweep.current and sweep.state(here) != BLANK:
+            actions.append(("Start here", self.startHere))
+        if on_cell:
+            actions.append(("Flag", self.flag))
+        # Tab goes one cell on, done or not: this goes to the work left, when Tab would not
+        undone = sweep.next()
+        if undone is not None and undone != sweep.current and undone != following:
+            actions.append(("Next not done", self.nextUndone))
         actions.append(("Back (Shift+Tab)", self.goBack))
         if done + flagged > 0:
             actions.append(("Start over", self.startOver))
@@ -679,7 +686,8 @@ class SweepController(QObject):
 
     def advance(self):
         """
-        TAB: the current cell is done, go to the next. If the view is elsewhere, return to the cell first.
+        TAB: the current cell is done, go to the one after it along the way, done or not. If the view is elsewhere,
+        return to the cell first.
         """
         if not self.isOn():
             return
@@ -690,7 +698,7 @@ class SweepController(QObject):
 
     def flag(self):
         """
-        Come back to this cell at the end.
+        Come back to this cell later (Next not done goes to it), and go on.
         """
         if self.isOn():
             self.leave(FLAGGED)
@@ -708,8 +716,10 @@ class SweepController(QObject):
         self.changed.emit()
         zoom = self.coverageZoom()
         gaps = self.coverage.gaps(zoom)
-        if self.sweep.count(FLAGGED):
-            text = "Only the flagged cell you are on is left"
+        left = self.sweep.count(TODO) + self.sweep.count(FLAGGED)
+        if left:
+            text = "This is the last cell. {:d} {:s} not done: see Next not done".format(
+                left, "cell is" if left == 1 else "cells are")
         elif gaps:
             self.show_fog = True
             self.drawFog()
@@ -719,6 +729,18 @@ class SweepController(QObject):
             text = "All the cells are done, and everything was looked at"
         self.updatePanel()
         self.viewer.showWarning(text, 8000)
+
+    def nextUndone(self):
+        """
+        Go to the next cell to do, or else the next one flagged.
+        """
+        if not self.isOn():
+            return
+        undone = self.sweep.next()
+        if undone is not None and undone != self.sweep.current:
+            self.sweep.go(undone)
+            self.save()
+            self.goToCell()
 
     def goBack(self):
 
