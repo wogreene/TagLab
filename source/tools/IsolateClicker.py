@@ -185,6 +185,7 @@ class IsolateClicker(Tool):
         self.markers = []
         self.press = None        # where the left button went down
         self.drag_line = None    # the line being dragged
+        self.drag_dot = None     # the middle of it, which is the point the coral is outlined from
         self.show_help = False   # with points on the map the usage is shown on request, to leave the map in sight
 
         self.worker = None
@@ -394,16 +395,20 @@ class IsolateClicker(Tool):
             if point.isLine():
                 self.markers.append(self.addLine(point.x, point.y, point.x2, point.y2, color))
             x, y = point.center()
-            r = MARKER_RADIUS
-            # the same size on the screen at any zoom, or hundreds of points would not be seen from afar
-            item = QGraphicsEllipseItem(-r, -r, 2 * r, 2 * r)
-            item.setFlag(QGraphicsEllipseItem.ItemIgnoresTransformations)
-            item.setPos(QPointF(x, y))
-            item.setPen(QPen(Qt.white, 1))
-            item.setBrush(QBrush(color))
-            item.setZValue(6)
-            self.viewerplus.scene.addItem(item)
-            self.markers.append(item)
+            self.markers.append(self.addDot(x, y, color))
+
+    def addDot(self, x, y, color):
+
+        r = MARKER_RADIUS
+        # the same size on the screen at any zoom, or hundreds of points would not be seen from afar
+        item = QGraphicsEllipseItem(-r, -r, 2 * r, 2 * r)
+        item.setFlag(QGraphicsEllipseItem.ItemIgnoresTransformations)
+        item.setPos(QPointF(x, y))
+        item.setPen(QPen(Qt.white, 1))
+        item.setBrush(QBrush(color))
+        item.setZValue(6)
+        self.viewerplus.scene.addItem(item)
+        return item
 
     def addLine(self, x, y, x2, y2, color):
 
@@ -490,8 +495,11 @@ class IsolateClicker(Tool):
         far = np.hypot(x - x0, y - y0) * self.viewerplus.zoom_factor >= DRAG_DISTANCE
         if self.drag_line is None and far:
             self.drag_line = self.addLine(x0, y0, x, y, QColor(0, 220, 0))
+            # the middle of the line, where the coral is outlined from: it must land on the coral
+            self.drag_dot = self.addDot((x0 + x) / 2.0, (y0 + y) / 2.0, QColor(0, 220, 0))
         elif self.drag_line is not None:
             self.drag_line.setLine(x0, y0, x, y)
+            self.drag_dot.setPos(QPointF((x0 + x) / 2.0, (y0 + y) / 2.0))
 
     def leftReleased(self, x, y):
 
@@ -522,6 +530,9 @@ class IsolateClicker(Tool):
         if self.drag_line is not None:
             self.viewerplus.scene.removeItem(self.drag_line)
             self.drag_line = None
+        if self.drag_dot is not None:
+            self.viewerplus.scene.removeItem(self.drag_dot)
+            self.drag_dot = None
 
     def rightPressed(self, x, y, mods=None):
 
