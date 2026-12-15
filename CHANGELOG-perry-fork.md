@@ -1,6 +1,6 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and sixteen commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and eighteen commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
@@ -13,8 +13,8 @@ sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 116 besides merges, those for this document and for version numbers included |
-| **Diff** | +18811 / −1129 across 102 files against `aea51ca`, this document aside |
+| **Commits** | 118 besides merges, those for this document and for version numbers included |
+| **Diff** | +18822 / −1129 across 102 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -93,7 +93,7 @@ Each entry is labelled:
 | Clicks tool can break a region into several | DISCUSS | `cfe093e` |
 | Small new regions flagged | DISCUSS | `3c0f5c3`, `f81983f` |
 | Regions copied from another timepoint | DISCUSS | `4f29345` |
-| Isolate Clicker | DISCUSS | `4c2944b` |
+| Isolate Clicker | DISCUSS | `4c2944b`, `9f6c6d4` |
 | Seed from Timepoint | DISCUSS | `461747e` |
 | Reviews that resume, with any tool | DISCUSS | `8e00a1c`, `a9c6462`, `d2e9a8f`, `1b71cac`, `4884a59` |
 | Breaking the links that share a class | DISCUSS | `ee644cd` |
@@ -465,14 +465,15 @@ selected, so one Delete removes them, and a short warning gives the total. It is
 fragments of one coral that are each small but reach it together are left alone. Nothing is deleted by
 itself. It can be turned off; the default suits our protocol rather than everybody's.
 
-### Isolate Clicker: many corals at once — DISCUSS (`4c2944b`)
+### Isolate Clicker: many corals at once — DISCUSS (`4c2944b`, `9f6c6d4`)
 
 Place a point on each coral, or drag a line across it to also tell its size, then run: all are outlined
 with the network of the clicks tool, in a thread. That network zooms in on its result from the second
 click on, which is why two clicks work so much better than one; here each coral is tried in windows of
 several sizes and segmented again zoomed in, and the result the others agree with is kept. A linear
 score, fitted on corals outlined by hand, tells which to put up for review and which are not worth
-making; those keep their point, in orange.
+making; those keep their point, in orange. A line is outlined from its middle, so a dot follows the
+middle as it is dragged, to land it on the coral (`9f6c6d4`).
 
 | 900 corals of six plots, each plot scored by a fit on the others | IoU ≥ 0.7 | IoU ≥ 0.5 |
 |---|---|---|
