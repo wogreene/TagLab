@@ -1,10 +1,10 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and twenty-two commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and twenty-five commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
-It covers version **2026.12.15**: every commit of ours up to 15 December 2026. Every
+It covers version **2026.12.16**: every commit of ours up to 16 December 2026. Every
 commit is listed below by its hash, except those that only edit this document or the version number. The
 work up to 18 August 2026 comes first in the table below, what was done since 5 November after it; the
 sections are by subject.
@@ -13,8 +13,8 @@ sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 122 besides merges, those for this document and for version numbers included |
-| **Diff** | +19165 / −1129 across 102 files against `aea51ca`, this document aside |
+| **Commits** | 125 besides merges, those for this document and for version numbers included |
+| **Diff** | +19504 / −1172 across 103 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -108,7 +108,8 @@ Each entry is labelled:
 | Four-letter coral codes in the labels panel | DISCUSS | `7ac985c` |
 | Caribbean dictionary | FORK ONLY | `a963053` |
 | **Distribution** | | |
-| Forced-update lockout disabled | FORK ONLY | `fed07dc` |
+| Forced-update lockout disabled, then removed | FORK ONLY | `fed07dc`, `d653710` |
+| New versions offered in a dialog, and installed from it | FORK ONLY | `d653710` |
 | `update.py` rewritten | FORK ONLY | `a1a567e`, `dca9556` |
 | Identify Corals network downloaded on install and update | FORK ONLY | `e3ea76d` |
 | Time benchmark in the README | FORK ONLY | `c3c7bec` |
@@ -1228,10 +1229,22 @@ This is a display default, hence flagged.
 
 ## Fork-only — do not merge
 
-### The forced-update lockout is disabled — FORK ONLY (`fed07dc`)
+### The forced-update lockout is disabled — FORK ONLY (`fed07dc`, `d653710`)
 
 `checkNewVersion()` is gated behind `CHECK_FOR_UPDATES`, off by default, so an upstream release
-cannot block this build and startup does not wait on a network request.
+cannot block this build and startup does not wait on a network request. `d653710` removes it, with the
+check of the upstream repository, in favour of the dialog below.
+
+### New versions are offered in a dialog, and installed from it — FORK ONLY (`d653710`)
+
+Instead of stopping before the window opens, TagLab reads the version published by the repository
+`update.py` updates from, in a thread once the window is up. Only a higher number in `TAGLAB_VERSION`
+is offered, not new commits. The dialog (`source/QtUpdater.py`) runs `update.py`, shows what it prints,
+and offers to restart, which asks about unsaved work first; a failed download changes nothing, and
+declining changes nothing. *Do not show again* turns the check at startup off; *Help > Check for
+Updates...* does it on request. A folder kept with git is left to git, since copying the download over
+it would overwrite the changes in it. It is fork-only because it drives our `update.py`, but nothing in
+it is specific to the fork: pointed at upstream's repository it would replace the lockout there too.
 
 ### The Caribbean dictionary — FORK ONLY (`a963053`)
 
