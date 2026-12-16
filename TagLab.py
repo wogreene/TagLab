@@ -7564,8 +7564,9 @@ class TagLab(QMainWindow):
 
         QApplication.setOverrideCursor(Qt.WaitCursor)
         # TODO check if loadProject actually works!
+        relocated = []
         try:
-            self.project = loadProject(self.taglab_dir, source, self.default_dictionary)
+            self.project = loadProject(self.taglab_dir, source, self.default_dictionary, relocated=relocated)
             if choice == "autosave":
                 # the project as it was, under the name of the file it is saved to
                 self.project.filename = filename
@@ -7580,12 +7581,12 @@ class TagLab(QMainWindow):
 
         QApplication.restoreOverrideCursor()
 
-        self.finishLoading(recovered=(choice == "autosave"))
+        self.finishLoading(recovered=(choice == "autosave"), relocated=any(relocated))
 
-    def finishLoading(self, recovered=False):
+    def finishLoading(self, recovered=False, relocated=False):
         """
         What follows reading a project: show it. A recovered project is not what is in its file, so it is left as
-        having unsaved changes.
+        having unsaved changes; so is one whose map files were found in new places, so that saving remembers them.
         """
 
         self.setProjectTitle(self.project.filename if self.project.filename else "NONE")
@@ -7607,7 +7608,9 @@ class TagLab(QMainWindow):
         self.updateToolStatus()
         self.groupbox_blobpanel.updateDictionary(self.project.labels)
 
-        if recovered:
+        if relocated:
+            logfile.info("[PROJECT] Map files were found in new places; saving the project keeps them.")
+        if recovered or relocated:
             # unknown rather than equal: whatever is on disk, this is not it
             self.saved_fingerprint = None
         else:
@@ -7929,6 +7932,9 @@ class TagLab(QMainWindow):
 
 
 if __name__ == '__main__':
+
+    # the paths of the maps in a project are relative to the TagLab folder, and are opened as they are in many places
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
     # Create the QApplication.
     app = QApplication(sys.argv)

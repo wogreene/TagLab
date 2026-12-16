@@ -25,31 +25,13 @@ from source.Label import Label
 from source.RegionAttributes import RegionAttributes
 from source.Shape import Layer, Shape
 from source.tools import Cut
+from source.FileLocator import FileLocator, absolute
 
-def replacePaths(old_path, new_path, images, taglab_dir):
+def loadProject(taglab_working_dir, filename, default_dict, ask=True, relocated=None):
     """
-    Replace the old_path with the new_path in the project images. The new paths are assigned
-    if and only if the corresponding files exist (otherwise this means that are not moved).
-    The current directory is used to find the relative path.
+    Read a project. The files of its maps that are not where it says are looked for, and those not found are asked
+    for if ask is True. relocated, a list, is given True if the paths of the maps were changed, False otherwise.
     """
-
-    for image in images:
-        for channel in image.channels:
-
-            path = os.path.abspath(os.path.dirname(channel.filename))
-            if os.path.normpath(old_path) == os.path.normpath(path):
-                filename = os.path.join(new_path, os.path.basename(channel.filename))
-                if os.path.exists(filename):
-                    channel.filename = taglab_dir.relativeFilePath(filename)
-
-        path = os.path.abspath(os.path.dirname(image.georef_filename))
-        if os.path.normpath(old_path) == os.path.normpath(path):
-            filename = os.path.join(new_path, os.path.basename(image.georef_filename))
-            if os.path.exists(filename):
-                image.georef_filename = taglab_dir.relativeFilePath(filename)
-
-
-def loadProject(taglab_working_dir, filename, default_dict):
     dir = QDir(taglab_working_dir)
     abspath = os.path.join(taglab_working_dir, dir.relativeFilePath(filename))
     f = open(abspath, "r")
@@ -72,31 +54,21 @@ def loadProject(taglab_working_dir, filename, default_dict):
 
     project.filename = filename
 
-    # check if a file exist for each image and each channel
-    taglab_dir = QDir(taglab_working_dir)
-    for image in project.images:
-        for channel in image.channels:
-            if not os.path.exists(channel.filename) and len(channel.filename) > 4:
+    # the files of the maps: where the project says, or looked for, or asked for
+    locator = FileLocator(taglab_working_dir, filename)
+    missing = locator.locate(project.images, ask=ask)
+    if relocated is not None:
+        relocated.append(locator.changed)
+    missing_files = {w.stored for w in missing}
 
-                current_abs_path = os.path.abspath(channel.filename)
-
-                (filename, filter) = QFileDialog.getOpenFileName(None,
-                                                                 "Couldn't find " + channel.filename + " please select it:",
-                                                                 taglab_working_dir,
-                                                                 "Image Files (*.png *.jpg *.jpeg *.tif *.tiff)")
-
-                new_abs_path = os.path.abspath(filename)
-
-                current_path = os.path.dirname(current_abs_path)  # remove the name of the file
-                new_path = os.path.dirname(new_abs_path)          # remove the name of the file
-
-                replacePaths(current_path, new_path, project.images, taglab_dir)
-
-
-    # load geo-reference information
+    # load geo-reference information; a missing file leaves the map without it, rather than the project unread
     for im in project.images:
-        if im.georef_filename != "":
-            im.loadGeoInfo(im.georef_filename)
+        if im.georef_filename != "" and im.georef_filename not in missing_files:
+            stored = im.georef_filename
+            path = absolute(stored, taglab_working_dir)
+            im.loadGeoInfo(path)
+            if im.georef_filename == path:
+                im.georef_filename = stored
 
     # ensure all maps have an ID:
     count = 1
