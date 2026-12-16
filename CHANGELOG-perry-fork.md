@@ -1,10 +1,10 @@
 # TagLab — Perry Institute fork: changes for upstream review
 
-One hundred and twenty-five commits made while annotating coral reef photomosaics at the Perry Institute for
+One hundred and twenty-eight commits made while annotating coral reef photomosaics at the Perry Institute for
 Marine Science. Most are fixes and limit removals that are not specific to our workflow; some are
 new tools; a few are ours alone. This document sorts them so you can tell which is which.
 
-It covers version **2026.12.16**: every commit of ours up to 16 December 2026. Every
+It covers version **2026.12.16.1**: every commit of ours up to 16 December 2026. Every
 commit is listed below by its hash, except those that only edit this document or the version number. The
 work up to 18 August 2026 comes first in the table below, what was done since 5 November after it; the
 sections are by subject.
@@ -13,8 +13,8 @@ sections are by subject.
 |---|---|
 | **Forked at** | `0150d84`, 20 May 2026 — "first working version of the georeferencing tool" |
 | **Merged with** | `aea51ca`, upstream 2026.11.4 (4 November 2026) — nothing of upstream `main` is missing |
-| **Commits** | 125 besides merges, those for this document and for version numbers included |
-| **Diff** | +19504 / −1172 across 103 files against `aea51ca`, this document aside |
+| **Commits** | 128 besides merges, those for this document and for version numbers included |
+| **Diff** | +19795 / −1235 across 104 files against `aea51ca`, this document aside |
 | **New dependencies** | none — `install.py` fetches one more file, no new packages; `dependencies.md` untouched |
 | **New model files** | one, needed only by Identify Corals; not in the repository, `install.py` and `update.py` download it |
 | **Repo** | `https://github.com/wogreene/TagLab`, branch `main` |
@@ -78,6 +78,7 @@ Each entry is labelled:
 | Grid reappeared with its checkbox off | ADOPT | `6efa534` |
 | Maps of a closed project stayed in memory | ADOPT | `e5edfc3` |
 | Opening a project failed now and then | ADOPT | `79e9a4f` |
+| Moved map files found by themselves, the others asked for by name | ADOPT | `bf7a03b` |
 | Changing many classes froze the window | ADOPT | `9c9762c` |
 | Labelling could not be undone | ADOPT | `d8c8249` |
 | Unmatching called the new regions dead | ADOPT | `dcabf79` |
@@ -1156,6 +1157,27 @@ A project that was never saved autosaves too, and a failure is logged. Opening a
 autosave, or starting after losing an unsaved one, offers to recover it. Project files are written
 beside and moved into place, so that a failed write leaves the old one whole. The autosave is written
 only when there are unsaved changes and removed when there are none.
+
+### Moved map files are found by themselves, and the others asked for by name — ADOPT (`bf7a03b`)
+
+**Upstream:** the paths of a project's map files are stored relative to the TagLab folder (absolute, for
+another drive on Windows), and checked against the working folder, so moving the project, its maps or
+TagLab, or starting TagLab from another folder, loses them. Each is then asked for in a file picker that
+opens on the TagLab folder and says which file it wants only in its title, which macOS does not show; the
+first is always the image of the first map, which nothing says. Cancelling it, or a missing
+georeferencing file, stops the project from opening.
+
+The format is left as it is. A file that is not where its path says is looked for beside the project
+file and up to three folders above it, under the end of its old path (so an `imagery/` folder beside the
+project is found too), and around each folder where another file of the project was found: a project
+copied with its maps to another disk or computer opens without a question. Of our eleven projects,
+five made on Windows (`D:/PIMS Dropbox/...`) now open on a Mac without one. What is still missing is
+asked for one file at a time, with a message first that names the map (its number, name and date), the
+kind of file (image, DEM or georeferencing file), the file and where it was last; the picker starts in
+the project's folder with that file's name as the first filter. Once one is shown, the others are looked
+for around it, as before. *Skip* and *Skip all* leave a map without its file, and the project opens. A
+project whose paths were changed counts as changed, so saving keeps them; one whose files are where it
+says is left exactly as it was. TagLab makes its own folder the working folder at startup.
 
 ### Opening a project failed now and then — ADOPT (`79e9a4f`)
 
