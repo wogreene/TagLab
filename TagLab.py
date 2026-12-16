@@ -68,6 +68,7 @@ import csv
 import source.Mask as Mask
 import source.RasterOps as rasterops
 import source.Device as Device
+import source.QtUpdater as QtUpdater
 from source.ScrollBarStyle import ScrollBarStyler
 from source.QtToastMessage import ToastDismisser
 from source.QtSweep import isEditingText
@@ -140,11 +141,6 @@ from source.Shape import Layer, Shape
 
 from source.Tools import Tools
 
-# Set to True to query the upstream repository for a newer version at startup.
-# This is a customized build, so the check is off by default: it only slows down
-# the startup and an upstream release must never block this fork from running.
-CHECK_FOR_UPDATES = False
-
 # training modules
 from models.coral_dataset import CoralsDataset
 import models.training as training
@@ -206,12 +202,9 @@ class TagLab(QMainWindow):
 
         self.setStyleSheet(WINDOW_STYLE)
 
-        current_version, need_to_update = self.checkNewVersion()
-        if need_to_update:
-            print("--- A NEWER VERSION IS AVAILABLE UPSTREAM ---")
-            print("This is a customized build, so the update is not enforced.")
-            print("Run update.py manually if you want to pull the upstream version.")
-            print("--------------------------------------------")
+        # a newer version is offered in a dialog once the window is up (see UpdateChecker)
+        current_version = QtUpdater.localVersion()
+        self.update_checker = QtUpdater.UpdateChecker(self)
 
         ##### DATA INITIALIZATION AND SETUP #####
 
@@ -958,51 +951,6 @@ class TagLab(QMainWindow):
             pass
         return 'main'
 
-    def checkNewVersion(self):
-
-        github_repo = 'cnr-isti-vclab/TagLab/'
-        base_repo = 'https://github.com/' + github_repo
-        raw_link = 'https://raw.githubusercontent.com/' + github_repo + 'main/TAGLAB_VERSION'
-
-        # read offline version
-        taglab_version_file = os.path.join(os.path.dirname(__file__), "TAGLAB_VERSION")
-        with open(taglab_version_file, "r") as f_off_version:
-            taglab_offline_version = f_off_version.read()
-
-        if not CHECK_FOR_UPDATES:
-            return taglab_offline_version, False
-
-        #print('Raw link: ' + raw_link)
-        try:
-            f_online_version = urllib.request.urlopen(raw_link)
-        except:
-            return taglab_offline_version, False
-
-        taglab_online_version = f_online_version.read().decode('utf-8')
-
-        offline_spl_version = taglab_offline_version.split('.')
-        online_spl_version = taglab_online_version.split('.')
-
-        #print('offline: ' + str(offline_spl_version))
-        #print('online: ' + str(online_spl_version))
-
-        # Check if I need to update TagLab
-        need_to_update = False
-        i = 0
-        while i < len(online_spl_version) and not need_to_update:
-            if (not (i < len(offline_spl_version))):
-                need_to_update = True
-            else:
-                if (int(online_spl_version[i]) > int(offline_spl_version[i])):
-                    need_to_update = True
-                elif (int(online_spl_version[i]) < int(offline_spl_version[i])):
-                    need_to_update = False
-                    break
-            i = i + 1
-
-        return taglab_offline_version, need_to_update
-
-
     #just to make the code less verbose
     def newAction(self, text, shortcut, callback):
         action  = QAction(text, self)
@@ -1608,6 +1556,9 @@ class TagLab(QMainWindow):
         repAct.setStatusTip("Report Issues")
         repAct.triggered.connect(self.report)
 
+        updateAct = QAction("Check for Updates...", self)
+        updateAct.triggered.connect(lambda: self.update_checker.checkNow())
+
         aboutAct = QAction("About TagLab", self)
         aboutAct.triggered.connect(self.about)
 
@@ -1866,6 +1817,7 @@ class TagLab(QMainWindow):
         self.helpmenu.addAction(helpAct)
         self.helpmenu.addAction(goToDocumentationAct)
         self.helpmenu.addAction(repAct)
+        self.helpmenu.addAction(updateAct)
         self.helpmenu.addAction(aboutAct)
 
         return menubar
@@ -8079,5 +8031,6 @@ if __name__ == '__main__':
     mw.show()
     QTimer.singleShot(0, tool.applyInitialDockWidths)
     QTimer.singleShot(300, tool.offerUntitledRecovery)
+    tool.update_checker.checkAtStartup()
 
     sys.exit(app.exec_())
